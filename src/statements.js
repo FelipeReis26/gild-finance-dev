@@ -74,12 +74,13 @@ export function cleanBoiDetails(details, postedIso) {
   }
   let m = raw.match(/^POSC?\s?(\d{2})([A-Z]{3})\s+(.*)$/)
   if (m && MONTHS[m[2]]) return { date: withYear(Number(m[1]), MONTHS[m[2]]), name: titleCase(m[3]), bank: raw }
-  m = raw.match(/^C(\d{2})(\d{2})([A-Z]{2})\s+([\d.]+)@/)
+  // C = contactless, P = card, in a foreign currency: "P2011US 35.16@0.91296"
+  m = raw.match(/^[CP](\d{2})(\d{2})([A-Z]{2})\s+([\d.]+)@/)
   if (m) {
     const cur = COUNTRY_CURRENCY[m[3]] || m[3]
     return { date: withYear(Number(m[1]), Number(m[2])), name: `Card purchase (${cur} ${m[4]})`, bank: raw }
   }
-  m = raw.match(/^NECLSCHG([A-Z]{3})/)
+  m = raw.match(/^NE(?:CLS|POS)CHG([A-Z]{3})/)
   if (m) return { date: postedIso, name: 'Non-euro transaction fee', bank: raw }
   m = raw.match(/^(?:D\/D|DD|SO|BP|365 ONLINE|TO A\/C|FROM A\/C)\s*(.*)$/i)
   if (m && m[1]) return { date: postedIso, name: titleCase(m[1]), bank: raw }
@@ -378,9 +379,15 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     // Within three days; or, for a bill ticked as paid in Gild (dated the day
     // it was ticked, which can be days after the bank took it), anywhere in
     // the same pay period.
-    const sameMove = (t) => !used.has(t.id) && acctOf(t) === accountId && t.type === x.type && cents(t.amount) === x.amt
+    // When both rows carry the bank's own text, the shop has to match too:
+    // two different subscriptions of the same price a few days apart are two
+    // payments, not one. The nearest date wins.
+    const shop = shopKey(x.r.bankNote)
+    const sameShop = (t) => !shop || !t.bankNote || nameMatches(shop, shopKey(t.bankNote))
+    const sameMove = (t) => !used.has(t.id) && acctOf(t) === accountId && t.type === x.type && cents(t.amount) === x.amt && sameShop(t)
+    const nearest = (list) => list.sort((a, b) => dayDiff(a.date, x.r.date) - dayDiff(b.date, x.r.date))[0]
     const dup =
-      (transactions || []).find((t) => sameMove(t) && dayDiff(t.date, x.r.date) <= 3) ||
+      nearest((transactions || []).filter((t) => sameMove(t) && dayDiff(t.date, x.r.date) <= 3)) ||
       (transactions || []).find((t) => sameMove(t) && t.source === 'bill' && periodOf(t.date) === periodOf(x.r.date))
     if (dup) {
       used.add(dup.id)

@@ -1,7 +1,8 @@
 // December fixes: refunds come off their own category; a top-up claims its
 // other side before a friend's payment of the same amount does; a bill
 // ticked as paid late still matches the bank's row; Revolut PDF statements;
-// reminders work out the pay period from the date they're given.
+// reminders work out the pay period from the date they're given; two shops
+// charging the same price days apart aren't one payment.
 globalThis.localStorage = {
   _m: new Map(),
   getItem(k) { return this._m.has(k) ? this._m.get(k) : null },
@@ -114,6 +115,27 @@ ok(st.parseRevolutLines(['Avant Money', 'Statement date']) === null, 'not a Revo
 
 // --- 5. reminders use the date they're given ---------------------------------
 ok(db.currentPeriodKey(19, '2026-11-20') === '2026-11' && db.currentPeriodKey(19, '2026-11-18') === '2026-10', 'pay period for a given date')
+
+// --- 6. same price, different shop, a few days apart: two payments ----------
+{
+  const existing = [
+    { id: 'sp', type: 'expense', amount: 9.99, categoryId: 'trips', date: '2026-11-24', note: 'Music', bankNote: 'POS24NOV MUSICCO P49A', accountId: 'main', source: 'import' },
+    { id: 'old', type: 'expense', amount: 4.5, categoryId: 'trips', date: '2026-11-10', note: 'Coffee', accountId: 'main' }
+  ]
+  const parsed = {
+    bank: 'boi', bankName: 'Bank of Ireland', product: 'current',
+    rows: [
+      { date: '2026-11-21', name: 'Filmsite', bankNote: 'POS21NOV FILMSITE.COM', amount: -9.99 },
+      { date: '2026-11-24', name: 'Musicco P49a', bankNote: 'POS24NOV MUSICCO P49A', amount: -9.99 },
+      { date: '2026-11-11', name: 'Coffee', bankNote: 'POSC10NOV COFFEE HSE', amount: -4.5 }
+    ]
+  }
+  const res = st.prepareImport({ parsed, accountId: 'main', transactions: existing, bills: [], categories: cats, accounts, payDay: 19 })
+  const s = res.rows.map((x) => x.status).join()
+  ok(s === 'new,duplicate,duplicate', `other shop at the same price is new; same shop, or a row with no bank text, matches (${s})`)
+}
+ok(st.cleanBoiDetails('P2011US 35.16@0.91296', '2026-11-23').name === 'Card purchase (USD 35.16)' && st.cleanBoiDetails('P2011US 35.16@0.91296', '2026-11-23').date === '2026-11-20', 'BOI P-code foreign card purchase')
+ok(st.cleanBoiDetails('NEPOSCHGUSD 000000.64', '2026-11-23').name === 'Non-euro transaction fee', 'BOI card fee line')
 
 console.log(`importfixes: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

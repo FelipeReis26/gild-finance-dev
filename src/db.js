@@ -520,7 +520,9 @@ export async function updateAccount(accountId, updates) {
       ? {
           enabled: Boolean(next.anchor.enabled),
           openingValue: toCents(next.anchor.openingValue || 0),
-          openingDate: next.anchor.openingDate || todayLocal()
+          openingDate: next.anchor.openingDate || todayLocal(),
+          // the day the figure was last checked against the bank (or counted)
+          ...(next.anchor.checkedAt ? { checkedAt: next.anchor.checkedAt } : {})
         }
       : null
   }
@@ -600,7 +602,93 @@ export function anchorFromReal(account, realValue, transactions, accounts, date 
   return {
     enabled: true,
     openingValue: fromCents(toCents(realValue) - todayNetCents),
-    openingDate: date
+    openingDate: date,
+    checkedAt: date
+  }
+}
+
+// The anchor a statement's closing balance gives: the figure at the end of
+// its last day, so the running count starts the day after.
+export function anchorFromStatement(endBalance) {
+  return { enabled: true, openingValue: endBalance.balance, openingDate: addDays(endBalance.date, 1), checkedAt: endBalance.date }
+}
+
+// The day an account's balance was last known for sure.
+export const anchorCheckedAt = (anchor) => (anchor?.enabled ? anchor.checkedAt || anchor.openingDate : null)
+
+// What an account is for, as far as "free until payday" goes: 'spending'
+// (the current account, Revolut, cash), 'savings' (a pot) or 'card' (a credit
+// card: money owed, never money he has). Set by hand in Settings; otherwise
+// worked out from a bill that moves money into it and tracks a balance — a
+// debt balance makes it a card, a savings balance makes it a pot.
+export function accountRole(account, bills, balances) {
+  if (account?.role) return account.role
+  for (const b of bills || []) {
+    if (b.counterAccountId !== account?.id || !b.balanceAccountId) continue
+    const bal = (balances || []).find((x) => x.id === b.balanceAccountId)
+    if (bal?.type === 'debt') return 'card'
+    if (bal?.type === 'savings') return 'savings'
+  }
+  return 'spending'
+}
+
+const STALE_DAYS = 3
+
+// Free until payday: the money actually in his spending accounts and cash,
+// less the bills still due this period, less the transfers still to make out
+// of them (into a savings pot, onto the card). Unlike safeToSpend it counts
+// money left over from before payday and doesn't care where this pay went;
+// that answer stays in safeToSpend. free is null when no spending account has
+// a balance yet; stale then names the one to ask about.
+export function freeUntilPayday({ accounts, transactions, bills, balances, categories, periodKey, today = todayLocal() }) {
+  const role = (a) => accountRole(a, bills, balances)
+  const spending = (accounts || []).filter((a) => role(a) === 'spending')
+  const age = (iso) => Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(iso + 'T00:00:00Z')) / 86400000)
+  const rows = spending.map((a) => {
+    const rb = accountBalance(a, transactions, accounts)
+    const checkedAt = anchorCheckedAt(a.anchor)
+    const isCash = a.id === 'cash'
+    const ageDays = checkedAt ? Math.max(0, age(checkedAt)) : null
+    return {
+      id: a.id,
+      name: a.name,
+      balance: rb ? rb.balance : null,
+      checkedAt,
+      ageDays,
+      isCash,
+      missing: !rb,
+      // cash is counted from what he logs; banks get asked about
+      stale: !isCash && (!rb || ageDays > STALE_DAYS)
+    }
+  })
+  const known = rows.filter((r) => !r.missing)
+  const stale = rows.filter((r) => r.stale).sort((a, b) => (a.missing === b.missing ? (b.ageDays || 0) - (a.ageDays || 0) : a.missing ? -1 : 1))
+  if (!known.length) return { free: null, inAccounts: null, due: null, saved: null, accounts: rows, stale: stale[0] || null }
+  const inCents = known.reduce((sum, r) => sum + toCents(r.balance), 0)
+  const transferCat = new Set((categories || []).filter((c) => c.transfer).map((c) => c.id))
+  const spendingIds = new Set(spending.map((a) => a.id))
+  const byId = Object.fromEntries((accounts || []).map((a) => [a.id, a]))
+  let dueCents = 0
+  let savedCents = 0
+  for (const b of bills || []) {
+    if (!billAppliesTo(b, periodKey)) continue
+    const paid = Boolean(b.payments?.[periodKey])
+    const bal = b.balanceAccountId && (balances || []).find((x) => x.id === b.balanceAccountId)
+    if (paid && bal?.type === 'savings') savedCents += toCents(b.amount)
+    if (paid) continue
+    // a bill paid off the card doesn't come out of the money he has
+    if (b.accountId && byId[b.accountId] && !spendingIds.has(b.accountId)) continue
+    // a move between two spending accounts leaves the total where it was
+    if (transferCat.has(b.categoryId) && b.counterAccountId && spendingIds.has(b.counterAccountId)) continue
+    dueCents += toCents(b.amount)
+  }
+  return {
+    free: fromCents(inCents - dueCents),
+    inAccounts: fromCents(inCents),
+    due: fromCents(dueCents),
+    saved: fromCents(savedCents),
+    accounts: rows,
+    stale: stale[0] || null
   }
 }
 

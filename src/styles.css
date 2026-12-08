@@ -1308,6 +1308,74 @@ input[type='date'] {
   font-weight: 700;
 }
 
+/* Free until payday: the spending accounts behind the dial's figure, and
+   the old this-pay check as the card's last line. */
+.free-accounts {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 18px 16px;
+  text-align: left;
+}
+
+.free-acct {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.free-acct:first-child {
+  border-top: 0;
+}
+
+.free-acct-when {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 6px;
+}
+
+.free-acct.is-stale .free-acct-when {
+  color: var(--gold);
+}
+
+.free-acct-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.free-pay {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.balance-prompt {
+  border-color: var(--rule-gold);
+}
+
+.balance-prompt-field {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.balance-prompt-field input {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.balance-prompt-field .mini-button {
+  height: 44px;
+}
+
 /* Statement import */
 .scan-option {
   display: flex;

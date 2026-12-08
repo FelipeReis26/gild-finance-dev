@@ -4,7 +4,7 @@ import BreakdownRing from '../components/BreakdownRing.jsx'
 import ApplePayCard from '../components/ApplePayCard.jsx'
 import { useSwipe } from '../useSwipe.js'
 import { formatMoney, formatMonthShort, localeFor, tf } from '../i18n.js'
-import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, goalProgress, getPlanState, setPlanState } from '../db.js'
+import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
 
 const DAY_MS = 86400000
 
@@ -53,7 +53,13 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   // rather than "income minus spending". Other periods keep the plain figure:
   // an ended period's bills are history, and a coming one has no pay in yet.
   const safe = isCurrent ? safeToSpend(summary, bills, categories, selectedMonth, { transactions, balances, payDay }) : null
-  const left = safe ? safe.safe : summary.left
+  // Free until payday: the dial's figure in the current period once any
+  // spending account has a balance. It reads what's really in the accounts,
+  // so money kept from before payday counts; safeToSpend's figure stays
+  // underneath as "this pay vs this period".
+  const fup = isCurrent ? freeUntilPayday({ accounts, transactions, bills, balances, categories, periodKey: selectedMonth }) : null
+  const useFree = fup?.free != null
+  const left = useFree ? fup.free : safe ? safe.safe : summary.left
   const over = left < 0
   const perDay = isCurrent && daysRemaining > 0 ? left / daysRemaining : null
   const endLabel = end.toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -68,7 +74,11 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   // The dial's accessible story leads with the focal fact — what's left —
   // then the pace, matching what the sighted eye reads at center.
   const showDaily = Boolean(safe) && isCurrent && perDay != null && !over
-  const dialLabel = safe
+  const shortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
+  const staleAge = useFree && fup.stale && !fup.stale.missing ? fup.stale : null
+  const dialLabel = useFree
+    ? `${over ? t('overBy') : t('freeUntilPayday')}: ${money(Math.abs(left))} · ${periodState} · ${t('inAccounts')} ${money(fup.inAccounts)} · ${t('billsDue')} ${money(fup.due)} · ${t('thisPayVsPeriod')} ${money(safe.safe)}`
+    : safe
     ? `${showDaily ? `${t('safeToSpendToday')}: ${money(perDay)} · ` : ''}${over ? t('overBy') : t('safeToSpend')}: ${money(
         Math.abs(left)
       )} · ${periodState} · ${t('income')} ${money(safe.income)} · ${t('billsDue')} ${money(safe.billsDue)} · ${t(
@@ -126,6 +136,18 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </div>
           </div>
         </div>
+      )}
+
+      {fup?.stale && (
+        <BalancePrompt
+          key={fup.stale.id}
+          row={fup.stale}
+          account={accounts.find((a) => a.id === fup.stale.id)}
+          money={(v) => money(v, 2)}
+          shortDate={shortDate}
+          language={language}
+          t={t}
+        />
       )}
 
       <div className="hero">
@@ -193,7 +215,23 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               })
             })()}
           </svg>
-          {safe ? (
+          {useFree ? (
+            <div className="dial-center">
+              <p className="engraved">{over ? t('overBy') : t('freeUntilPayday')}</p>
+              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
+                {money(Math.abs(left))}
+              </p>
+              <p className="dial-sub">
+                {staleAge
+                  ? tf(language, 'balanceAgeSub', { name: staleAge.name, n: staleAge.ageDays })
+                  : over
+                    ? `${money(fup.due)} ${t('stillToCome')}`
+                    : perDay != null
+                      ? `${tf(language, 'aboutADay', { amount: money(perDay) })} · ${periodState}`
+                      : periodState}
+              </p>
+            </div>
+          ) : safe ? (
             <div className="dial-center">
               <p className="engraved">{over ? t('overBy') : showDaily ? t('safeToSpendToday') : t('safeToSpend')}</p>
               <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
@@ -221,7 +259,62 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           )}
         </div>
 
-          {safe ? (
+          {useFree ? (
+            <>
+              <div className="stat-grid">
+                {[
+                  ['var(--credit)', t('inAccounts'), fup.inAccounts],
+                  ['var(--ink-3)', t('billsDue'), fup.due]
+                ].map(([color, label, value]) => (
+                  <span className="hero-stat" key={label}>
+                    <span className="hero-stat-label">
+                      <span className="dot" style={{ background: color }} aria-hidden="true" />
+                      {label}
+                    </span>
+                    <span className="hero-stat-value">{money(value, 2)}</span>
+                  </span>
+                ))}
+              </div>
+              <div className="card free-accounts">
+                {fup.accounts.map((r) => (
+                  <div className={`free-acct ${r.stale ? 'is-stale' : ''}`} key={r.id}>
+                    <span>
+                      {r.name}
+                      <span className="free-acct-when">
+                        {r.missing
+                          ? t('noBalanceYet')
+                          : r.isCash
+                            ? t('fromYourEntries')
+                            : r.ageDays === 0
+                              ? t('today').toLowerCase()
+                              : r.stale
+                                ? tf(language, 'daysOld', { n: r.ageDays })
+                                : shortDate(r.checkedAt)}
+                      </span>
+                    </span>
+                    <span className="free-acct-value">{r.missing ? '–' : money(r.balance, 2)}</span>
+                  </div>
+                ))}
+                <div className="free-pay">
+                  <div>
+                    <p className="row-title">{t('thisPayVsPeriod')}</p>
+                    <p className="row-sub">
+                      {tf(language, 'payLineSub', { in: money(safe.income), spent: money(safe.spent), due: money(safe.billsDue + safe.setAside) })}
+                    </p>
+                    {fup.saved > 0 && (
+                      <p className="row-sub" style={{ color: 'var(--credit)', marginTop: 2 }}>
+                        {tf(language, 'savedThisPay', { amount: money(fup.saved) })}
+                      </p>
+                    )}
+                  </div>
+                  <span className="free-acct-value" style={{ color: safe.safe < 0 ? 'var(--danger-text)' : 'var(--credit)' }}>
+                    {safe.safe < 0 ? '−' : '+'}
+                    {money(Math.abs(safe.safe))}
+                  </span>
+                </div>
+              </div>
+            </>
+          ) : safe ? (
             <div className="stat-grid">
               {[
                 ['var(--credit)', t('income'), safe.income],
@@ -611,6 +704,54 @@ function CategoryRow({ c, money, t, onSelectCategory }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// "What's in {account} now?": shown above the dial when a bank balance is
+// more than a few days old (or was never set). One figure from the bank app
+// re-anchors the account from today.
+function BalancePrompt({ row, account, money, shortDate, language, t }) {
+  const { accounts, transactions, updateAccount } = useApp()
+  const [value, setValue] = useState('')
+  const real = parseFloat(String(value).replace(',', '.'))
+  if (!account) return null
+  const save = () => {
+    if (isNaN(real)) return
+    updateAccount(account.id, { anchor: anchorFromReal(account, real, transactions, accounts) })
+  }
+  return (
+    <div className="card plan-prompt balance-prompt">
+      <div className="row gap" style={{ alignItems: 'flex-start' }}>
+        <div className="icon-badge">
+          <i className="ti ti-building-bank" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
+        </div>
+        <div style={{ flex: 1 }}>
+          <p className="row-title" style={{ fontSize: 15 }}>{tf(language, 'balanceNowTitle', { name: row.name })}</p>
+          <p className="row-sub" style={{ marginTop: 3 }}>
+            {row.missing ? t('balanceFirstSub') : tf(language, 'balanceNowSub', { date: shortDate(row.checkedAt) })}
+          </p>
+        </div>
+      </div>
+      <form
+        className="balance-prompt-field"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <input
+          type="text"
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={row.missing ? '0.00' : money(row.balance)}
+          aria-label={tf(language, 'balanceNowTitle', { name: row.name })}
+        />
+        <button type="submit" className="mini-button is-gold" disabled={isNaN(real)}>
+          {t('save')}
+        </button>
+      </form>
     </div>
   )
 }

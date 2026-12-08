@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { isNativeApp, saveBackupFile } from '../deviceStore.js'
-import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, todayLocalDate, isExcludedFromTotals } from '../db.js'
+import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
 import { languageOptions, localeFor, formatMoney, tf } from '../i18n.js'
 import { changelog } from '../changelog.js'
 import { reminderPermission, askReminderPermission } from '../reminders.js'
@@ -167,8 +167,9 @@ function PayDayScreen({ onBack, t }) {
 // its own statement — a single figure across the current account and Revolut could never tie
 // out to either.
 function AccountCard({ account, t }) {
-  const { accounts, transactions, updateAccount, removeAccount, currency, language } = useApp()
+  const { accounts, transactions, bills, balances, updateAccount, removeAccount, currency, language } = useApp()
   const anchor = account.anchor
+  const role = accountRole(account, bills, balances)
   const [opening, setOpening] = useState(anchor ? String(anchor.openingValue) : '')
   const [openingDate, setOpeningDate] = useState(anchor?.openingDate || todayLocalDate())
   const [reconcile, setReconcile] = useState('')
@@ -206,6 +207,14 @@ function AccountCard({ account, t }) {
           </button>
         )}
       </div>
+
+      <label className="field-label">{t('accountRole')}</label>
+      <select value={role} onChange={(e) => updateAccount(account.id, { role: e.target.value })}>
+        <option value="spending">{t('roleSpending')}</option>
+        <option value="savings">{t('roleSavings')}</option>
+        <option value="card">{t('roleCard')}</option>
+      </select>
+      <p className="row-sub" style={{ margin: '-6px 0 12px' }}>{t('roleNote')}</p>
 
       <label className="row gap checkbox-row" style={{ margin: '0 0 12px', fontSize: 14 }}>
         <input type="checkbox" checked={Boolean(anchor?.enabled)} onChange={(e) => saveAnchor(e.target.checked)} />

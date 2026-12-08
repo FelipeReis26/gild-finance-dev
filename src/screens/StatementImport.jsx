@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { detectStatement, detectPdfStatement, suggestAccount, prepareImport, importCategories } from '../statements.js'
 import { pdfLines } from '../pdfText.js'
-import { importStatementRows } from '../db.js'
+import { importStatementRows, anchorFromStatement, anchorCheckedAt } from '../db.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
 
 // Statement import: pick a file, check what Gild found, then add. The file is
 // read on the device; nothing is uploaded, and nothing is saved until Add.
 export default function StatementImport({ onDone, onCancel }) {
-  const { accounts, transactions, bills, categories, payDay, currency, language, refresh, t } = useApp()
+  const { accounts, transactions, bills, categories, payDay, currency, language, refresh, updateAccount, t } = useApp()
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const day = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
   const catById = Object.fromEntries(categories.map((c) => [c.id, c]))
@@ -53,6 +53,12 @@ export default function StatementImport({ onDone, onCancel }) {
       .filter((r) => r.status === 'new')
       .map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
     const res = await importStatementRows(rows)
+    // The statement's closing balance becomes the account's balance, unless
+    // the account already has a newer one (an older statement imported late).
+    const acct = accounts.find((a) => a.id === accountId)
+    const endB = parsed?.endBalance
+    const known = anchorCheckedAt(acct?.anchor)
+    if (acct && endB && (!known || endB.date >= known)) await updateAccount(acct.id, { anchor: anchorFromStatement(endB) })
     await refresh()
     setResult(res)
     setBusy(false)

@@ -49,6 +49,8 @@ Visual or layout changes need a mock that Felipe has seen and picked before they
 
 ## Decisions
 
+- 8 Dec 2026: money in under a spending category (a refund, someone's share paid back) comes off that category and off spending, not counted as income. Revolut PDF statements import (in or out read from the running balance). On import, rows that look like moves between own accounts claim their transfer pair first, and a bill ticked as paid late matches the bank's row anywhere in the same pay period.
+- 8 Dec 2026: the free signing lapsed on 24 Nov because nobody reinstalled. A scheduled task on the Mac (`gild-phone-reinstall`, Tue and Fri 10:00) now reinstalls from a clean worktree, `~/Desktop/Claude/gild-finance-dev-phone`, detached at origin/dev.
 - 18 Nov 2026: safe to spend counts card spending once. A card purchase is spending in its own period; the part of a later card repayment that pays for it comes off what's set aside.
 - 18 Nov 2026: work moved onto `dev`, pushed by Claude. Every "commit it" also reinstalls the iPhone app. The `ios-app` branch was merged into `dev` (fast-forward) and deleted.
 - 18 Nov 2026: Apple Pay logging through a Shortcuts automation and the App Intent. Payments wait on the dashboard to be confirmed, never logged silently. No App Group needed, because the intent runs in the app's own process.

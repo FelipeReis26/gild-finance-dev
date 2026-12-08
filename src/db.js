@@ -270,9 +270,9 @@ export function inPeriod(dateStr, periodKey, payDay) {
   return target >= start.getTime() && target <= end.getTime()
 }
 
-// Which period key today falls inside, given a payday.
-export function currentPeriodKey(payDay) {
-  const [y, m, d] = todayLocal().split('-').map(Number)
+// Which period key today (or the given local date) falls inside, given a payday.
+export function currentPeriodKey(payDay, today = todayLocal()) {
+  const [y, m, d] = today.split('-').map(Number)
   const thisMonthKey = `${y}-${String(m).padStart(2, '0')}`
   const todayTs = utcDate(y, m, d).getTime()
   const thisPayDate = actualPayDate(y, m, payDay)
@@ -1575,7 +1575,9 @@ export function planReminders({ bills, categories, balances, transactions, payDa
   const out = []
   const push = (key, when, title, body) => out.push({ id: reminderId(key), at: when, title, body })
 
-  const firstKey = currentPeriodKey(payDay)
+  // the reminders are worked out for `now`, which tests set, not the clock
+  const nowIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const firstKey = currentPeriodKey(payDay, nowIso)
   const keys = [0, 1, 2, 3].map((i) => shiftMonthPrefix(firstKey, i))
 
   if (s.payday) {
@@ -1632,7 +1634,7 @@ export function planReminders({ bills, categories, balances, transactions, payDa
     const when = at(isoAddDays(nextStart, 1))
     for (const a of balances || []) {
       if ((a.type !== 'savings' && a.type !== 'debt') || !a.goal) continue
-      const p = goalProgress(a, bills, payDay)
+      const p = goalProgress(a, bills, payDay, nowIso)
       if (!p || p.reached || p.onTrack || !inWindow(when)) continue
       const body = s.hideAmounts
         ? text('remGoalBodyHidden')
@@ -1819,7 +1821,7 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
   const byTs = utcDate(by, bm, bd).getTime()
 
   let paydaysLeft = 0
-  let key = currentPeriodKey(payDay)
+  let key = currentPeriodKey(payDay, today)
   for (let guard = 0; guard < 240; guard++, key = shiftMonthPrefix(key, 1)) {
     const startTs = periodBounds(key, payDay).start.getTime()
     if (startTs > byTs) break
@@ -1867,6 +1869,12 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
 // numbers handed back to the UI are converted to decimal, so summing
 // dozens of transactions can't accumulate float rounding drift.
 
+// Money in filed under a spending category (see getMonthSummary).
+const isRefundIn = (categories) => {
+  const spending = new Set((categories || []).filter((c) => c.kind !== 'income').map((c) => c.id))
+  return (t) => t.type === 'income' && spending.has(t.categoryId)
+}
+
 export async function getMonthSummary(monthPrefix, payDayOverride) {
   const payDay = payDayOverride ?? (await getPayDay())
   const periodKey = monthPrefix || currentPeriodKey(payDay)
@@ -1882,11 +1890,24 @@ export async function getMonthSummary(monthPrefix, payDayOverride) {
   const overrides = load(KEYS.periodLimits, {})[periodKey] || {}
   const baseBudget = (c) => (c.id in overrides ? overrides[c.id] : c.monthlyBudget)
 
-  const spentCents = inMonth.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
-  const incomeCents = inMonth.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
+  // Money in under a spending category is a refund or someone's share paid
+  // back (a refunded order, family's part of a trip): it comes off that
+  // category's spending, and off the period's spending, instead of counting
+  // as income. Income minus spending stays the same either way.
+  const refund = isRefundIn(categories)
+  const spentCents =
+    inMonth.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0) -
+    inMonth.filter((t) => counted(t) && refund(t)).reduce((sum, t) => sum + t.amount, 0)
+  const incomeCents = inMonth.filter((t) => counted(t) && t.type === 'income' && !refund(t)).reduce((sum, t) => sum + t.amount, 0)
 
+  // a category can't go below nothing spent, even when more came back
   const catSpentInCents = (list, categoryId) =>
-    list.filter((t) => counted(t) && t.type === 'expense' && t.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0)
+    Math.max(
+      0,
+      list
+        .filter((t) => counted(t) && t.categoryId === categoryId && (t.type === 'expense' || refund(t)))
+        .reduce((sum, t) => sum + (t.type === 'expense' ? t.amount : -t.amount), 0)
+    )
 
   const catReceivedInCents = (list, categoryId) =>
     list.filter((t) => counted(t) && t.type === 'income' && t.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0)
@@ -1967,16 +1988,19 @@ export async function getRecentMonthTotals(monthPrefix, count = 3, payDayOverrid
   const payDay = payDayOverride ?? (await getPayDay())
   const periodKey = monthPrefix || currentPeriodKey(payDay)
   const transactions = loadTransactionsRaw()
-  const excluded = excludedCategoryIds(loadCategoriesRaw())
+  const categories = loadCategoriesRaw()
+  const excluded = excludedCategoryIds(categories)
   const counted = (t) => !excluded.has(t.categoryId)
+  const refund = isRefundIn(categories)
   const months = []
   for (let i = count - 1; i >= 0; i--) {
     months.push(shiftMonthPrefix(periodKey, -i))
   }
   return months.map((m) => {
     const inThisPeriod = transactions.filter((t) => inPeriod(t.date, m, payDay))
-    const totalCents = inThisPeriod.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
-    const incomeCents = inThisPeriod.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
+    const refundCents = inThisPeriod.filter((t) => counted(t) && refund(t)).reduce((sum, t) => sum + t.amount, 0)
+    const totalCents = inThisPeriod.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0) - refundCents
+    const incomeCents = inThisPeriod.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0) - refundCents
     return { month: m, total: fromCents(totalCents), income: fromCents(incomeCents) }
   })
 }

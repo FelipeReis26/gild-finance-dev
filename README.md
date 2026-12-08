@@ -15,7 +15,7 @@ so it runs as a real iOS or Android app.
 - Balances: debts, savings and money owed, with goals
 - Subscriptions: repeat charges found in the transactions
 - Scan: read a receipt screenshot on the device, or import a bank
-  statement (Bank of Ireland CSV, Revolut CSV, Avant PDF)
+  statement (Bank of Ireland CSV, Revolut CSV or PDF, Avant PDF)
 - Settings: reminders, the Tripsy link, categories and limits, backups
 
 ## Data

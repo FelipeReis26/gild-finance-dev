@@ -6,7 +6,8 @@
 //
 // Supported: Bank of Ireland CSV (Date, Details, Debit, Credit, Balance) and
 // Revolut CSV (the statement's "Excel" option: Type, Product, Started Date,
-// Completed Date, Description, Amount, Fee, Currency, State, Balance).
+// Completed Date, Description, Amount, Fee, Currency, State, Balance), and
+// PDF statements from Avant Money and Revolut (read as lines by pdfText.js).
 import { inPeriod, accountBalance, isExcludedFromTotals, accountOf } from './db.js'
 
 const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
@@ -215,8 +216,51 @@ export function parseAvantLines(lines) {
   }
 }
 
+// --- Revolut (PDF) -----------------------------------------------------------
+// The statement Revolut's app gives as a PDF ("EUR Statement"). Each row is
+// "Oct 1, 2026 Vodafone €30.00 €31.93": the amount, then the balance after
+// it, sometimes followed by "To: …", "From: …" or "Reference: …" lines.
+// The PDF doesn't mark which column an amount sits in, so whether money went
+// out or came in is read from the balance moving, starting at the opening
+// balance in the summary at the top. Reads the current account's rows only,
+// and stops at "Reverted from …" (payments that were cancelled).
+const SHORT_MONTHS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 }
+const REV_ROW = /^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}) (.+?) ([€$£][\d,]+\.\d{2}) (-?[€$£]-?[\d,]+\.\d{2})$/
+
+export function parseRevolutLines(lines) {
+  const L = (lines || []).map((l) => String(l).replace(/\s+/g, ' ').trim())
+  if (!L.some((l) => /^Revolut Bank\b|revolut\.com/i.test(l))) return null
+  const start = L.findIndex((l) => /^Account transactions from/i.test(l))
+  if (start < 0) return null
+  const currency = L.find((l) => /^[A-Z]{3} Statement$/.test(l))?.slice(0, 3) || 'EUR'
+  const summary = L.find((l) => /^Account \(.*\) -?[€$£]/.test(l))
+  let prev = summary ? money(summary.match(/(-?[€$£]-?[\d,]+\.\d{2})/)[1]) : null
+  const rows = []
+  let last = null
+  let end = null
+  for (const l of L.slice(start + 1)) {
+    if (/^(Reverted|Pending) from/i.test(l) || /transactions from/i.test(l)) break
+    const m = l.match(REV_ROW)
+    if (m) {
+      const amount = money(m[5])
+      const balance = money(m[6])
+      const moved = prev == null ? null : Math.round((balance - prev) * 100) / 100
+      // the balance went up by the amount: money in; otherwise money out
+      const signed = moved != null && Math.abs(moved - amount) < 0.005 ? amount : -amount
+      const date = iso(Number(m[3]), SHORT_MONTHS[m[1]], Number(m[2]))
+      last = { date, name: m[4], bankNote: m[4], amount: signed, currency }
+      rows.push(last)
+      prev = balance
+      end = { date, balance }
+      continue
+    }
+    if (last && /^(To|From|Reference): /.test(l)) last.bankNote += ` · ${l}`
+  }
+  return { bank: 'revolut', bankName: 'Revolut', product: 'current', rows, endBalance: end }
+}
+
 export function detectPdfStatement(lines) {
-  const parsed = parseAvantLines(lines)
+  const parsed = parseAvantLines(lines) || parseRevolutLines(lines)
   if (!parsed) return null
   const dates = parsed.rows.map((r) => r.date).sort()
   return { ...parsed, from: dates[0] || null, to: dates[dates.length - 1] || null }
@@ -283,6 +327,9 @@ function lookup(history, raw, name, accountId, type) {
   return fallback
 }
 
+// Lines that read like money moving between the person's own accounts.
+const OWN_MOVE = /top.?up|deposit|pocket|savings|flexible|revolut\*\*\d/i
+
 const GENERIC_LINE = /^(card purchase|non-euro transaction fee|exchanged to|cash withdrawal)/i
 
 // What a shop was filed under before, for a single new payment (Apple Pay):
@@ -316,6 +363,58 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     return `${y}-${pad(m)}`
   }
 
+  // Which existing row each statement row matches, worked out before the rows
+  // themselves: a row already in Gild on this account, or the other side of a
+  // transfer imported from another account first. Rows that look like moves
+  // between the person's own accounts (filed as transfers before, or a
+  // "deposit", "top-up", pocket or savings line) claim their other side
+  // first, so a friend's payment of the same amount that day can't take it.
+  const foreignRow = (r) => Boolean(r.currency && currencyCode && r.currency !== currencyCode)
+  const live = parsed.rows
+    .map((r, i) => ({ r, i, type: r.amount < 0 ? 'expense' : 'income', amt: cents(Math.abs(r.amount)) }))
+    .filter(({ r }) => !foreignRow(r))
+  const dupOf = new Map()
+  for (const x of live) {
+    // Within three days; or, for a bill ticked as paid in Gild (dated the day
+    // it was ticked, which can be days after the bank took it), anywhere in
+    // the same pay period.
+    const sameMove = (t) => !used.has(t.id) && acctOf(t) === accountId && t.type === x.type && cents(t.amount) === x.amt
+    const dup =
+      (transactions || []).find((t) => sameMove(t) && dayDiff(t.date, x.r.date) <= 3) ||
+      (transactions || []).find((t) => sameMove(t) && t.source === 'bill' && periodOf(t.date) === periodOf(x.r.date))
+    if (dup) {
+      used.add(dup.id)
+      dupOf.set(x.i, dup)
+    }
+  }
+  const ownMoveScore = ({ r, type }) => {
+    if (r.transfer) return 2
+    const learned = GENERIC_LINE.test(r.name) ? null : lookup(history, r.bankNote, r.name, accountId, type)
+    if (learned) return learned.transfer ? 2 : 0
+    return OWN_MOVE.test(`${r.name} ${r.bankNote || ''}`) ? 1 : 0
+  }
+  const mirrorOf = new Map()
+  const waiting = live
+    .filter((x) => !dupOf.has(x.i))
+    .map((x) => ({ ...x, score: ownMoveScore(x) }))
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+  for (const x of waiting) {
+    const mirror = (transactions || []).find(
+      (t) =>
+        !used.has(t.id) &&
+        t.transfer &&
+        t.counterAccountId === accountId &&
+        acctOf(t) !== accountId &&
+        t.type !== x.type &&
+        cents(t.amount) === x.amt &&
+        dayDiff(t.date, x.r.date) <= 2
+    )
+    if (mirror) {
+      used.add(mirror.id)
+      mirrorOf.set(x.i, mirror)
+    }
+  }
+
   const rows = parsed.rows.map((r, i) => {
     const type = r.amount < 0 ? 'expense' : 'income'
     const amount = Math.abs(r.amount)
@@ -329,11 +428,8 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     }
 
     // Already in Gild: same account, direction and amount within three days.
-    const dup = (transactions || []).find(
-      (t) => !used.has(t.id) && acctOf(t) === accountId && t.type === type && cents(t.amount) === amt && dayDiff(t.date, r.date) <= 3
-    )
+    const dup = dupOf.get(i)
     if (dup) {
-      used.add(dup.id)
       return { ...base, note: dup.note, categoryId: dup.categoryId, transfer: Boolean(dup.transfer), status: 'duplicate', matchId: dup.id }
     }
 
@@ -364,18 +460,8 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
 
     // Already counted from the other side: another account's row recorded
     // this move with this account as its far end.
-    const mirror = (transactions || []).find(
-      (t) =>
-        !used.has(t.id) &&
-        t.transfer &&
-        t.counterAccountId === accountId &&
-        acctOf(t) !== accountId &&
-        t.type !== type &&
-        cents(t.amount) === amt &&
-        dayDiff(t.date, r.date) <= 2
-    )
+    const mirror = mirrorOf.get(i)
     if (mirror) {
-      used.add(mirror.id)
       return { ...base, note: learned?.note || r.name, categoryId: type === 'expense' ? transferOut : transferIn, transfer: true, status: 'mirror', matchId: mirror.id }
     }
 

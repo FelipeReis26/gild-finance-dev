@@ -72,8 +72,14 @@ export function cleanBoiDetails(details, postedIso) {
     const y = mon > pm ? py - 1 : py
     return iso(y, mon, day)
   }
-  let m = raw.match(/^POSC?\s?(\d{2})([A-Z]{3})\s+(.*)$/)
-  if (m && MONTHS[m[2]]) return { date: withYear(Number(m[1]), MONTHS[m[2]]), name: titleCase(m[3]), bank: raw }
+  // "POS24DEC Shop", "POSC24DEC Shop", or a card line still settling, which
+  // BOI shows as just "24DEC Shop"
+  let m = raw.match(/^(?:POSC?\s?)?(\d{2})([A-Z]{3})\s+(.*)$/)
+  if (m && MONTHS[m[2]]) {
+    // a card top-up of Revolut reads "Revolut**1234" on BOI
+    const name = /^revolut\*+\d*$/i.test(m[3].trim()) ? 'Revolut top-up' : titleCase(m[3])
+    return { date: withYear(Number(m[1]), MONTHS[m[2]]), name, bank: raw }
+  }
   // C = contactless, P = card, in a foreign currency: "P2011US 35.16@0.91296"
   m = raw.match(/^[CP](\d{2})(\d{2})([A-Z]{2})\s+([\d.]+)@/)
   if (m) {
@@ -298,7 +304,7 @@ export function suggestAccount(parsed, accounts) {
 export const letters = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '')
 // A bank line's shop part: the card code with its date ("POSC15NOV ") would
 // otherwise make the same shop look different every month.
-const shopKey = (s) => letters(String(s || '').replace(/^POSC?\s?\d{2}[A-Z]{3}\s+/i, ''))
+const shopKey = (s) => letters(String(s || '').replace(/^(?:POSC?\s?)?\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+/i, ''))
 
 function nameMatches(a, b) {
   if (!a || !b) return false
@@ -332,6 +338,19 @@ function lookup(history, raw, name, accountId, type) {
 const OWN_MOVE = /top.?up|deposit|pocket|savings|flexible|revolut\*\*\d/i
 
 const GENERIC_LINE = /^(card purchase|non-euro transaction fee|exchanged to|cash withdrawal)/i
+
+// Money sent to or from a person ("Transfer to JANE DOE · Reference: Dinner").
+const PERSON_LINE = /^transfer (to|from) /i
+
+// The note a new row starts with. A shop's old note carries over ("Circle K",
+// "TV repayment (Humm)"), but a note on a transfer or on money to a person was
+// about that one payment, so those start from the bank's own words, with the
+// payment's reference when there is one.
+function startingNote(r, learned, isTransfer) {
+  if (learned?.note && !isTransfer && !learned.transfer && !PERSON_LINE.test(r.name)) return learned.note
+  const ref = String(r.bankNote || '').match(/Reference: ([^·]+)/)?.[1]?.trim()
+  return ref ? `${r.name} · ${ref}` : r.name
+}
 
 // What a shop was filed under before, for a single new payment (Apple Pay):
 // { categoryId, note } or null.
@@ -469,7 +488,7 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     // this move with this account as its far end.
     const mirror = mirrorOf.get(i)
     if (mirror) {
-      return { ...base, note: learned?.note || r.name, categoryId: type === 'expense' ? transferOut : transferIn, transfer: true, status: 'mirror', matchId: mirror.id }
+      return { ...base, note: startingNote(r, learned, true), categoryId: type === 'expense' ? transferOut : transferIn, transfer: true, status: 'mirror', matchId: mirror.id }
     }
 
     let categoryId = learned ? learned.categoryId : null
@@ -512,7 +531,7 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     if (isTransfer) categoryId = type === 'expense' ? transferOut : transferIn
     return {
       ...base,
-      note: learned?.note || r.name,
+      note: startingNote(r, learned, isTransfer),
       categoryId,
       transfer: isTransfer,
       ...(counterAccountId ? { counterAccountId } : {}),

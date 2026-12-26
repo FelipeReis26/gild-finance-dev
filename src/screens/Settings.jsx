@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { isNativeApp, saveBackupFile } from '../deviceStore.js'
-import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
-import { languageOptions, localeFor, formatMoney, tf } from '../i18n.js'
+import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, cleanImportRows, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
+import { languageOptions, localeFor, formatMoney, parseAmount, tf } from '../i18n.js'
 import { changelog } from '../changelog.js'
 import { reminderPermission, askReminderPermission } from '../reminders.js'
 import { getReminderSettings, setReminderSettings } from '../db.js'
 import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
 import { accountForCard } from '../applePay.js'
+import { cloud } from '../cloud/index.js'
+import { useCloudStatus } from '../cloud/useCloud.js'
+import CloudSignIn, { friendlyError } from './CloudSignIn.jsx'
 
 function BackButton({ onBack, label }) {
   return (
@@ -25,6 +28,7 @@ function BackButton({ onBack, label }) {
 
 function MenuScreen({ onOpen, t }) {
   const items = [
+    { key: 'cloud', label: t('accountAndSync'), icon: 'ti-cloud' },
     { key: 'currency', label: t('currency'), icon: 'ti-coin' },
     { key: 'payday', label: t('payDay'), icon: 'ti-calendar-dollar' },
     { key: 'cash', label: t('accountsTitle'), icon: 'ti-wallet' },
@@ -61,6 +65,107 @@ function MenuScreen({ onOpen, t }) {
       <p className="muted" style={{ fontSize: 12, textAlign: 'center', marginTop: 8 }}>
         {t('privacyNote')}
       </p>
+    </div>
+  )
+}
+
+// Account and sync: sign in here on the phone; once signed in, the account,
+// when it last synced, and the buttons to sync, change the password or sign out.
+function CloudScreen({ onBack, t }) {
+  const { transactions, language } = useApp()
+  const status = useCloudStatus()
+  const [changing, setChanging] = useState(false)
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 30000)
+    return () => clearInterval(id)
+  }, [])
+
+  const signedIn = cloud.configured && !['signedOut', 'locked', 'off'].includes(status.state)
+  const ago = (at) => {
+    if (!at) return t('notYet')
+    const mins = Math.floor((Date.now() - at) / 60000)
+    return mins < 1 ? t('justNow') : tf(language, 'minutesAgo', { n: mins })
+  }
+  const stateText = { syncing: t('syncSyncing'), offline: t('syncOffline'), error: t('syncError') }[status.state]
+  const run = (fn) => async () => {
+    if (busy) return
+    setBusy(true)
+    setMsg('')
+    try {
+      await fn()
+    } catch (err) {
+      setMsg(friendlyError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="screen">
+      <BackButton onBack={onBack} label={t('back')} />
+      <p className="section-title">{t('accountAndSync')}</p>
+      {!cloud.configured ? (
+        <div className="card"><p className="row-sub">{t('syncNotSetUp')}</p></div>
+      ) : !signedIn ? (
+        <>
+          <p className="muted" style={{ margin: '0 4px', fontSize: 13 }}>{t('accountAndSyncSub')}</p>
+          <CloudSignIn inline onDone={(r) => r?.skipped && cloud.signOut()} />
+        </>
+      ) : (
+        <>
+          <div className="card cloud-facts">
+            <div className="cloud-fact"><span>{t('signedInAs')}</span><span>{status.email}</span></div>
+            <div className="cloud-fact">
+              <span>{t('lastSynced')}</span>
+              <span className={status.state === 'synced' ? 'is-ok' : status.state === 'syncing' ? '' : 'is-bad'}>{stateText || ago(status.at)}</span>
+            </div>
+            <div className="cloud-fact"><span>{t('encryption')}</span><span>{t('encryptionOnDevice')}</span></div>
+            <div className="cloud-fact"><span>{t('thisDeviceCopy')}</span><span>{tf(language, 'txCount', { n: transactions.length.toLocaleString() })}</span></div>
+          </div>
+          {msg && <p className="row-sub" role="status" style={{ margin: '0 4px', color: msg === t('passwordChanged') ? 'var(--credit)' : 'var(--danger-text)' }}>{msg}</p>}
+          <button type="button" className="secondary-button cloud-full" onClick={run(() => cloud.syncNow())} disabled={busy}>{t('syncNow')}</button>
+          {changing ? (
+            <form
+              className="card"
+              onSubmit={(e) => {
+                e.preventDefault()
+                run(async () => {
+                  if (pw.length < 8) throw new Error(t('passwordHint'))
+                  await cloud.changePassword(pw)
+                  setPw('')
+                  setChanging(false)
+                  setMsg(t('passwordChanged'))
+                })()
+              }}
+            >
+              <label className="field-label" htmlFor="cloud-new-pw">{t('newPassword')}</label>
+              <input id="cloud-new-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+              <p className="row-sub" style={{ margin: '-6px 0 12px' }}>{t('passwordHint')}</p>
+              <button type="submit" className="primary-button" disabled={busy}>{t('saveNewPassword')}</button>
+            </form>
+          ) : (
+            <button type="button" className="secondary-button cloud-full" onClick={() => setChanging(true)}>{t('changePassword')}</button>
+          )}
+          <button
+            type="button"
+            className="secondary-button cloud-full"
+            style={{ color: 'var(--danger-text)' }}
+            disabled={busy}
+            onClick={run(async () => {
+              await cloud.signOut({ clearLocal: !isNativeApp })
+              if (!isNativeApp) window.location.reload()
+            })}
+          >
+            {t('signOut')}
+          </button>
+          <p className="cloud-small" style={{ padding: '0 6px' }}>{t('signOutNote')}</p>
+          <p className="cloud-small" style={{ padding: '0 6px' }}>{t('forgotNote')}</p>
+        </>
+      )}
     </div>
   )
 }
@@ -176,12 +281,12 @@ function AccountCard({ account, t }) {
   const [name, setName] = useState(account.name)
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const rb = accountBalance(account, transactions, accounts)
-  const real = parseFloat(reconcile)
+  const real = parseAmount(reconcile, language)
   const diff = rb && !isNaN(real) ? real - rb.balance : null
 
   const saveAnchor = (enabled) =>
     updateAccount(account.id, {
-      anchor: { enabled, openingValue: parseFloat(opening) || 0, openingDate }
+      anchor: { enabled, openingValue: parseAmount(opening, language) || 0, openingDate }
     })
 
   return (
@@ -222,7 +327,7 @@ function AccountCard({ account, t }) {
       </label>
 
       <label className="field-label">{t('cashOpeningValue')}</label>
-      <input type="number" inputMode="decimal" placeholder="0.00" value={opening} onChange={(e) => setOpening(e.target.value)} />
+      <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={opening} onChange={(e) => setOpening(e.target.value)} />
       <label className="field-label">{t('cashOpeningDate')}</label>
       <input type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
       <button type="button" className="primary-button" onClick={() => saveAnchor(anchor?.enabled ?? true)}>
@@ -237,7 +342,7 @@ function AccountCard({ account, t }) {
             <span className="muted"> · {t('cashSince')} {rb.since} · {rb.counted} {t('cashCounted')}</span>
           </p>
           <label className="field-label">{t('cashRealValue')}</label>
-          <input type="number" inputMode="decimal" placeholder="0.00" value={reconcile} onChange={(e) => setReconcile(e.target.value)} />
+          <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={reconcile} onChange={(e) => setReconcile(e.target.value)} />
           {diff !== null && (
             <p className="row-sub" style={{ margin: '-6px 0 12px', color: Math.abs(diff) < 0.005 ? 'var(--credit)' : 'var(--danger-text)' }}>
               {Math.abs(diff) < 0.005 ? t('cashMatches') : `${money(Math.abs(diff))} ${t('cashUnaccounted')}`}
@@ -341,7 +446,7 @@ function LanguageScreen({ onBack, t }) {
 }
 
 function CategoriesScreen({ onBack, t }) {
-  const { categories, transactions, balances, addCategory, editCategory, removeCategory, restoreCategory } = useApp()
+  const { categories, transactions, balances, language, addCategory, editCategory, removeCategory, restoreCategory } = useApp()
   // Only debt accounts can be linked: the idea is "this expense reduces a debt
   // I'm tracking", which does not map onto a savings pot or money owed to you.
   const debtAccounts = balances.filter((a) => a.type === 'debt')
@@ -365,7 +470,7 @@ function CategoriesScreen({ onBack, t }) {
   }
 
   async function handleBudgetChange(cat, value) {
-    const num = value === '' ? null : parseFloat(value)
+    const num = value === '' ? null : parseAmount(value, language)
     await editCategory(cat.id, { monthlyBudget: isNaN(num) ? null : num })
   }
 
@@ -391,8 +496,9 @@ function CategoriesScreen({ onBack, t }) {
           {showBudget && (
             <>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
+                autoComplete="off"
                 placeholder={t('noMonthlyLimit')}
                 defaultValue={c.monthlyBudget ?? ''}
                 onBlur={(e) => handleBudgetChange(c, e.target.value)}
@@ -974,7 +1080,15 @@ function DataScreen({ onBack, t }) {
     if (!file) return
     try {
       const text = await file.text()
-      const list = JSON.parse(text)
+      // Only rows that can be stored safely (a real date and amount) make it
+      // to the preview, so its counts match what gets added.
+      const list = cleanImportRows(JSON.parse(text))
+      if (!list.length) {
+        setImportPreview(null)
+        setImportMsg(t('couldNotReadFile'))
+        e.target.value = ''
+        return
+      }
       const withDuplicateFlags = await findImportDuplicates(list)
       setImportPreview({ list: withDuplicateFlags })
       setImportMsg('')
@@ -1233,6 +1347,12 @@ export default function Settings({ initialView }) {
   const [view, setView] = useState(initialView || 'menu')
   const back = () => setView('menu')
 
+  if (view === 'cloud')
+    return (
+      <SubScreenSwipeWrapper onBack={back}>
+        <CloudScreen onBack={back} t={t} />
+      </SubScreenSwipeWrapper>
+    )
   if (view === 'currency')
     return (
       <SubScreenSwipeWrapper onBack={back}>

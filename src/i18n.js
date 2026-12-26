@@ -210,6 +210,8 @@ const strings = {
   save: { en: 'Save', fr: 'Enregistrer', 'pt-BR': 'Salvar', it: 'Salva', es: 'Guardar' },
   next: { en: 'Next', fr: 'Suivant', 'pt-BR': 'Próximo', it: 'Avanti', es: 'Siguiente' },
   enterValidAmount: { en: 'Enter a valid amount', fr: 'Entrez un montant valide', 'pt-BR': 'Insira um valor válido', it: 'Inserisci un importo valido', es: 'Introduce un importe válido' },
+  enterValidDate: { en: "Pick a date", fr: "Choisissez une date", "pt-BR": "Escolha uma data", it: "Scegli una data", es: "Elige una fecha" },
+  noDate: { en: "No date", fr: "Sans date", "pt-BR": "Sem data", it: "Senza data", es: "Sin fecha" },
   chooseCategory: { en: 'Choose a category', fr: 'Choisissez une catégorie', 'pt-BR': 'Escolha uma categoria', it: 'Scegli una categoria', es: 'Elige una categoría' },
 
   // Activity
@@ -334,7 +336,8 @@ const strings = {
   importAllAnyway: { en: 'Import all anyway', fr: 'Tout importer quand même', 'pt-BR': 'Importar tudo mesmo assim', it: 'Importa tutto comunque', es: 'Importar todo de todos modos' },
   importNoDuplicates: { en: "None of these look like duplicates of what's already here.", fr: "Aucune ne ressemble à un doublon de ce qui est déjà présent.", 'pt-BR': 'Nenhuma parece ser duplicata do que já existe aqui.', it: 'Nessuna sembra un duplicato di ciò che è già presente.', es: 'Ninguna parece un duplicado de lo que ya hay aquí.' },
   versionHistory: { en: 'Version history', fr: 'Historique des versions', 'pt-BR': 'Histórico de versões', it: 'Cronologia versioni', es: 'Historial de versiones' },
-  privacyNote: { en: "Data stays on this device only. Sharing this app's link never shares your numbers with anyone else.", fr: "Les données restent uniquement sur cet appareil. Partager le lien de cette application ne partage jamais vos chiffres avec qui que ce soit d'autre.", 'pt-BR': 'Os dados ficam apenas neste aparelho. Compartilhar o link deste app nunca compartilha seus números com mais ninguém.', it: 'I dati restano solo su questo dispositivo. Condividere il link di questa app non condivide mai i tuoi numeri con nessun altro.', es: 'Los datos permanecen solo en este dispositivo. Compartir el enlace de esta app nunca comparte tus números con nadie más.' },
+  privacyNote: { en: "Your data lives on this device. If you sign in, it's encrypted here before it syncs, so nobody else can read it. Sharing this app's link never shares your numbers.", fr: "Vos données vivent sur cet appareil. Si vous vous connectez, elles sont chiffrées ici avant la synchro, personne d'autre ne peut les lire. Partager le lien de l'application ne partage jamais vos chiffres.", 'pt-BR': 'Seus dados ficam neste aparelho. Se você entrar, eles são criptografados aqui antes de sincronizar, e ninguém mais consegue lê-los. Compartilhar o link do app nunca compartilha seus números.', it: "I tuoi dati stanno su questo dispositivo. Se accedi, vengono cifrati qui prima della sincronizzazione, così nessun altro può leggerli. Condividere il link dell'app non condivide mai i tuoi numeri.", es: 'Tus datos viven en este dispositivo. Si inicias sesión, se cifran aquí antes de sincronizar, así que nadie más puede leerlos. Compartir el enlace de la app nunca comparte tus números.' },
+  syncNotSetUp: { en: 'Sync is not set up in this build yet.', fr: "La synchro n'est pas encore configurée dans cette version.", 'pt-BR': 'A sincronização ainda não está configurada nesta versão.', it: 'La sincronizzazione non è ancora configurata in questa versione.', es: 'La sincronización aún no está configurada en esta versión.' },
   back: { en: 'Back', fr: 'Retour', 'pt-BR': 'Voltar', it: 'Indietro', es: 'Atrás' },
   categoriesSettings: { en: 'Categories', fr: 'Catégories', 'pt-BR': 'Categorias', it: 'Categorie', es: 'Categorías' },
   archivedCategories: { en: 'Archived categories', fr: 'Catégories archivées', 'pt-BR': 'Categorias arquivadas', it: 'Categorie archiviate', es: 'Categorías archivadas' },
@@ -410,6 +413,68 @@ const strings = {
   weekday: { en: 'Weekday', fr: 'Jour de la semaine', 'pt-BR': 'Dia da semana', it: 'Giorno della settimana', es: 'Día de la semana' },
 
   // Dashboard burn-down hero + progressive disclosure (v2.1)
+  // Account and sync (Dec 2026): sign in, encrypted upload, sync status
+  cloudTagline: { en: "Your money, on every device", fr: "Votre argent, sur tous vos appareils", 'pt-BR': "Seu dinheiro, em todos os aparelhos", it: "I tuoi soldi, su ogni dispositivo", es: "Tu dinero, en todos tus dispositivos" },
+  email: { en: "Email", fr: "E-mail", 'pt-BR': "E-mail", it: "Email", es: "Correo" },
+  password: { en: "Password", fr: "Mot de passe", 'pt-BR': "Senha", it: "Password", es: "Contraseña" },
+  signIn: { en: "Sign in", fr: "Se connecter", 'pt-BR': "Entrar", it: "Accedi", es: "Iniciar sesión" },
+  createAccount: { en: "Create an account", fr: "Créer un compte", 'pt-BR': "Criar uma conta", it: "Crea un account", es: "Crear una cuenta" },
+  haveAccount: { en: "I have an account", fr: "J'ai un compte", 'pt-BR': "Já tenho conta", it: "Ho già un account", es: "Ya tengo cuenta" },
+  forgotPassword: { en: "Forgot password", fr: "Mot de passe oublié", 'pt-BR': "Esqueci a senha", it: "Password dimenticata", es: "He olvidado la contraseña" },
+  cloudPrivacyNote: { en: "Your data is encrypted on this device before it leaves. The server only ever holds scrambled data, so nobody but you can read it, not even Gild.", fr: "Vos données sont chiffrées sur cet appareil avant de partir. Le serveur ne garde que des données brouillées : personne d'autre que vous ne peut les lire, pas même Gild.", 'pt-BR': "Seus dados são criptografados neste aparelho antes de sair. O servidor só guarda dados embaralhados, então ninguém além de você consegue lê-los, nem o Gild.", it: "I tuoi dati vengono cifrati su questo dispositivo prima di uscire. Il server conserva solo dati illeggibili: nessuno tranne te può leggerli, nemmeno Gild.", es: "Tus datos se cifran en este dispositivo antes de salir. El servidor solo guarda datos ilegibles, así que nadie más que tú puede leerlos, ni siquiera Gild." },
+  passwordHint: { en: "At least 8 characters. It also unlocks your data, so keep it somewhere safe.", fr: "Au moins 8 caractères. Il déverrouille aussi vos données : gardez-le en lieu sûr.", 'pt-BR': "Pelo menos 8 caracteres. Ela também desbloqueia seus dados, então guarde-a bem.", it: "Almeno 8 caratteri. Sblocca anche i tuoi dati, quindi conservala bene.", es: "Al menos 8 caracteres. También desbloquea tus datos, así que guárdala bien." },
+  confirmEmailSent: { en: "Check your email and tap the link to confirm, then sign in here.", fr: "Consultez vos e-mails et touchez le lien pour confirmer, puis connectez-vous ici.", 'pt-BR': "Veja seu e-mail e toque no link para confirmar, depois entre aqui.", it: "Controlla l'email e tocca il link per confermare, poi accedi qui.", es: "Mira tu correo y toca el enlace para confirmar; luego inicia sesión aquí." },
+  sendResetLink: { en: "Send reset link", fr: "Envoyer le lien", 'pt-BR': "Enviar link", it: "Invia link", es: "Enviar enlace" },
+  resetSent: { en: "If that email has an account, a reset link is on its way.", fr: "Si cet e-mail a un compte, un lien de réinitialisation arrive.", 'pt-BR': "Se esse e-mail tiver conta, um link para redefinir está a caminho.", it: "Se quell'email ha un account, il link per reimpostare è in arrivo.", es: "Si ese correo tiene cuenta, va de camino un enlace para restablecerla." },
+  backToSignIn: { en: "Back to sign in", fr: "Retour à la connexion", 'pt-BR': "Voltar para entrar", it: "Torna all'accesso", es: "Volver a iniciar sesión" },
+  newPasswordTitle: { en: "Choose a new password", fr: "Choisissez un nouveau mot de passe", 'pt-BR': "Escolha uma nova senha", it: "Scegli una nuova password", es: "Elige una contraseña nueva" },
+  newPassword: { en: "New password", fr: "Nouveau mot de passe", 'pt-BR': "Nova senha", it: "Nuova password", es: "Contraseña nueva" },
+  saveNewPassword: { en: "Save new password", fr: "Enregistrer", 'pt-BR': "Salvar nova senha", it: "Salva nuova password", es: "Guardar contraseña" },
+  newPasswordDone: { en: "Password changed. Your data is still locked with the old one: sign in on your phone with the new password and it will lock it again.", fr: "Mot de passe changé. Vos données restent verrouillées avec l'ancien : connectez-vous sur votre téléphone avec le nouveau pour les verrouiller à nouveau.", 'pt-BR': "Senha alterada. Seus dados continuam trancados com a antiga: entre no celular com a nova senha e ele vai trancá-los de novo.", it: "Password cambiata. I dati restano bloccati con la vecchia: accedi dal telefono con la nuova e li bloccherà di nuovo.", es: "Contraseña cambiada. Tus datos siguen bloqueados con la antigua: inicia sesión en el móvil con la nueva y los volverá a bloquear." },
+  uploadTitlePhone: { en: "Upload this phone's data?", fr: "Envoyer les données de ce téléphone ?", 'pt-BR': "Enviar os dados deste celular?", it: "Caricare i dati di questo telefono?", es: "¿Subir los datos de este móvil?" },
+  uploadTitleWeb: { en: "Upload this browser's data?", fr: "Envoyer les données de ce navigateur ?", 'pt-BR': "Enviar os dados deste navegador?", it: "Caricare i dati di questo browser?", es: "¿Subir los datos de este navegador?" },
+  uploadSub: { en: "It's encrypted with your password first, then saved to your account so the website and any other device can see it.", fr: "Elles sont d'abord chiffrées avec votre mot de passe, puis enregistrées sur votre compte pour que le site et vos autres appareils les voient.", 'pt-BR': "Eles são criptografados com sua senha primeiro e depois salvos na sua conta, para o site e outros aparelhos verem.", it: "Prima vengono cifrati con la tua password, poi salvati nel tuo account così il sito e gli altri dispositivi li vedono.", es: "Primero se cifran con tu contraseña y luego se guardan en tu cuenta para que la web y otros dispositivos los vean." },
+  uploadNote: { en: "Nothing leaves this device unencrypted, and it keeps its own full copy.", fr: "Rien ne quitte cet appareil sans être chiffré, et il garde sa propre copie complète.", 'pt-BR': "Nada sai deste aparelho sem criptografia, e ele mantém sua própria cópia completa.", it: "Niente lascia questo dispositivo senza cifratura, e lui tiene la sua copia completa.", es: "Nada sale de este dispositivo sin cifrar, y conserva su propia copia completa." },
+  uploadButton: { en: "Upload and turn on sync", fr: "Envoyer et synchroniser", 'pt-BR': "Enviar e ativar a sincronização", it: "Carica e attiva la sincronizzazione", es: "Subir y activar la sincronización" },
+  countTransactions: { en: "transactions", fr: "transactions", 'pt-BR': "transações", it: "transazioni", es: "movimientos" },
+  countBills: { en: "bills", fr: "factures", 'pt-BR': "contas", it: "bollette", es: "facturas" },
+  countBalances: { en: "balances", fr: "soldes", 'pt-BR': "saldos", it: "saldi", es: "saldos" },
+  chooseTitle: { en: "Your account already has data", fr: "Votre compte a déjà des données", 'pt-BR': "Sua conta já tem dados", it: "Il tuo account ha già dei dati", es: "Tu cuenta ya tiene datos" },
+  chooseSub: { en: "This device has {local} transactions and your account has {remote}. Which do you want to keep? The other is replaced.", fr: "Cet appareil a {local} transactions et votre compte {remote}. Lesquelles garder ? Les autres sont remplacées.", 'pt-BR': "Este aparelho tem {local} transações e sua conta tem {remote}. Quais você quer manter? As outras são substituídas.", it: "Questo dispositivo ha {local} transazioni e il tuo account {remote}. Quali vuoi tenere? Le altre vengono sostituite.", es: "Este dispositivo tiene {local} movimientos y tu cuenta {remote}. ¿Cuáles quieres conservar? Los otros se sustituyen." },
+  keepAccount: { en: "Use the account's data", fr: "Garder celles du compte", 'pt-BR': "Usar os da conta", it: "Usa quelli dell'account", es: "Usar los de la cuenta" },
+  keepDevice: { en: "Use this device's data", fr: "Garder celles de cet appareil", 'pt-BR': "Usar os deste aparelho", it: "Usa quelli di questo dispositivo", es: "Usar los de este dispositivo" },
+  relockTitle: { en: "Your data is locked with your old password", fr: "Vos données sont verrouillées avec votre ancien mot de passe", 'pt-BR': "Seus dados estão trancados com a senha antiga", it: "I tuoi dati sono bloccati con la vecchia password", es: "Tus datos están bloqueados con la contraseña antigua" },
+  relockSub: { en: "Your password was reset, so the copy in your account can't be opened with the new one. This device has its own copy: lock it with the new password and upload it again.", fr: "Votre mot de passe a été réinitialisé, la copie du compte ne s'ouvre donc pas avec le nouveau. Cet appareil a sa propre copie : verrouillez-la avec le nouveau mot de passe et envoyez-la à nouveau.", 'pt-BR': "Sua senha foi redefinida, então a cópia da conta não abre com a nova. Este aparelho tem a própria cópia: tranque-a com a nova senha e envie de novo.", it: "La password è stata reimpostata, quindi la copia nell'account non si apre con la nuova. Questo dispositivo ha la sua copia: bloccala con la nuova password e caricala di nuovo.", es: "Tu contraseña se restableció, así que la copia de la cuenta no se abre con la nueva. Este dispositivo tiene su propia copia: bloquéala con la nueva contraseña y súbela otra vez." },
+  relockButton: { en: "Lock this device's copy and upload", fr: "Verrouiller cette copie et envoyer", 'pt-BR': "Trancar esta cópia e enviar", it: "Blocca questa copia e carica", es: "Bloquear esta copia y subirla" },
+  relockNoData: { en: "Sign in on a device that has your data, such as your phone, to lock it with the new password.", fr: "Connectez-vous sur un appareil qui a vos données, comme votre téléphone, pour les verrouiller avec le nouveau mot de passe.", 'pt-BR': "Entre num aparelho que tenha seus dados, como o celular, para trancá-los com a nova senha.", it: "Accedi da un dispositivo che ha i tuoi dati, come il telefono, per bloccarli con la nuova password.", es: "Inicia sesión en un dispositivo con tus datos, como el móvil, para bloquearlos con la nueva contraseña." },
+  accountAndSync: { en: "Account and sync", fr: "Compte et synchronisation", 'pt-BR': "Conta e sincronização", it: "Account e sincronizzazione", es: "Cuenta y sincronización" },
+  accountAndSyncSub: { en: "Sign in to see your data on the website and any other device", fr: "Connectez-vous pour voir vos données sur le site et vos autres appareils", 'pt-BR': "Entre para ver seus dados no site e em outros aparelhos", it: "Accedi per vedere i dati sul sito e sugli altri dispositivi", es: "Inicia sesión para ver tus datos en la web y otros dispositivos" },
+  signedInAs: { en: "Signed in as", fr: "Connecté en tant que", 'pt-BR': "Conectado como", it: "Accesso come", es: "Sesión de" },
+  lastSynced: { en: "Last synced", fr: "Dernière synchro", 'pt-BR': "Última sincronização", it: "Ultima sincronizzazione", es: "Última sincronización" },
+  encryption: { en: "Encryption", fr: "Chiffrement", 'pt-BR': "Criptografia", it: "Cifratura", es: "Cifrado" },
+  encryptionOnDevice: { en: "On this device", fr: "Sur cet appareil", 'pt-BR': "Neste aparelho", it: "Su questo dispositivo", es: "En este dispositivo" },
+  thisDeviceCopy: { en: "This device's copy", fr: "Copie de cet appareil", 'pt-BR': "Cópia deste aparelho", it: "Copia di questo dispositivo", es: "Copia de este dispositivo" },
+  syncNow: { en: "Sync now", fr: "Synchroniser", 'pt-BR': "Sincronizar agora", it: "Sincronizza ora", es: "Sincronizar ahora" },
+  changePassword: { en: "Change password", fr: "Changer le mot de passe", 'pt-BR': "Mudar a senha", it: "Cambia password", es: "Cambiar contraseña" },
+  passwordChanged: { en: "Password changed", fr: "Mot de passe changé", 'pt-BR': "Senha alterada", it: "Password cambiata", es: "Contraseña cambiada" },
+  signOut: { en: "Sign out", fr: "Se déconnecter", 'pt-BR': "Sair", it: "Esci", es: "Cerrar sesión" },
+  signOutNote: { en: "Signing out of the phone keeps its copy and stops syncing. Signing out of the website clears it from that browser.", fr: "Se déconnecter du téléphone garde sa copie et arrête la synchro. Se déconnecter du site l'efface de ce navigateur.", 'pt-BR': "Sair no celular mantém a cópia e para a sincronização. Sair no site apaga os dados daquele navegador.", it: "Uscire dal telefono tiene la copia e ferma la sincronizzazione. Uscire dal sito la cancella da quel browser.", es: "Cerrar sesión en el móvil conserva su copia y para la sincronización. En la web, la borra de ese navegador." },
+  forgotNote: { en: "Forgot your password? Reset it by email, then sign in on the phone: it locks its copy with the new password and uploads it again.", fr: "Mot de passe oublié ? Réinitialisez-le par e-mail, puis connectez-vous sur le téléphone : il verrouille sa copie avec le nouveau et l'envoie à nouveau.", 'pt-BR': "Esqueceu a senha? Redefina por e-mail e entre no celular: ele tranca a cópia com a nova senha e envia de novo.", it: "Password dimenticata? Reimpostala via email, poi accedi dal telefono: blocca la sua copia con la nuova e la ricarica.", es: "¿Olvidaste la contraseña? Restablécela por correo y luego inicia sesión en el móvil: bloquea su copia con la nueva y la vuelve a subir." },
+  syncSyncing: { en: "Syncing", fr: "Synchro…", 'pt-BR': "Sincronizando", it: "Sincronizzo", es: "Sincronizando" },
+  syncSynced: { en: "Synced", fr: "Synchronisé", 'pt-BR': "Sincronizado", it: "Sincronizzato", es: "Sincronizado" },
+  syncOffline: { en: "Offline", fr: "Hors ligne", 'pt-BR': "Offline", it: "Offline", es: "Sin conexión" },
+  errCantReach: { en: "Can't reach Gild's server. Check your connection and try again.", fr: "Impossible de joindre le serveur de Gild. Vérifiez votre connexion et réessayez.", 'pt-BR': "Não foi possível acessar o servidor do Gild. Verifique sua conexão e tente de novo.", it: "Impossibile raggiungere il server di Gild. Controlla la connessione e riprova.", es: "No se puede conectar con el servidor de Gild. Revisa tu conexión e inténtalo de nuevo." },
+  errWrongLogin: { en: "That email and password don't match.", fr: "Cet e-mail et ce mot de passe ne correspondent pas.", 'pt-BR': "Esse e-mail e essa senha não conferem.", it: "Email e password non corrispondono.", es: "Ese correo y esa contraseña no coinciden." },
+  errNotConfirmed: { en: "Confirm your email first: open the link we sent you.", fr: "Confirmez d'abord votre e-mail : ouvrez le lien que nous vous avons envoyé.", 'pt-BR': "Confirme seu e-mail primeiro: abra o link que enviamos.", it: "Prima conferma la tua email: apri il link che ti abbiamo inviato.", es: "Primero confirma tu correo: abre el enlace que te enviamos." },
+  errAlreadyRegistered: { en: "There's already an account with this email. Sign in instead.", fr: "Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.", 'pt-BR': "Já existe uma conta com este e-mail. Entre em vez disso.", it: "Esiste già un account con questa email. Accedi.", es: "Ya hay una cuenta con este correo. Inicia sesión." },
+  errTooMany: { en: "Too many tries. Wait a minute and try again.", fr: "Trop de tentatives. Attendez une minute et réessayez.", 'pt-BR': "Tentativas demais. Espere um minuto e tente de novo.", it: "Troppi tentativi. Aspetta un minuto e riprova.", es: "Demasiados intentos. Espera un minuto e inténtalo de nuevo." },
+  syncError: { en: "Sync failed", fr: "Échec de la synchro", 'pt-BR': "Falha ao sincronizar", it: "Sincronizzazione non riuscita", es: "Error al sincronizar" },
+  syncLocked: { en: "Sign in again", fr: "Reconnectez-vous", 'pt-BR': "Entre de novo", it: "Accedi di nuovo", es: "Vuelve a iniciar sesión" },
+  notYet: { en: "Not yet", fr: "Pas encore", 'pt-BR': "Ainda não", it: "Non ancora", es: "Aún no" },
+  justNow: { en: "just now", fr: "à l'instant", 'pt-BR': "agora mesmo", it: "proprio ora", es: "ahora mismo" },
+  minutesAgo: { en: "{n} minutes ago", fr: "il y a {n} minutes", 'pt-BR': "há {n} minutos", it: "{n} minuti fa", es: "hace {n} minutos" },
+  txCount: { en: "{n} transactions", fr: "{n} transactions", 'pt-BR': "{n} transações", it: "{n} transazioni", es: "{n} movimientos" },
+  working: { en: "Working…", fr: "Un instant…", 'pt-BR': "Um momento…", it: "Un momento…", es: "Un momento…" },
   // Free until payday (Dec 2026): the dial reads real balances, the old figure moves underneath
   freeUntilPayday: { en: 'Free until payday', fr: "Libre jusqu'à la paie", 'pt-BR': 'Livre até o pagamento', it: 'Libero fino allo stipendio', es: 'Libre hasta el cobro' },
   aboutADay: { en: 'About {amount} a day', fr: 'Environ {amount} par jour', 'pt-BR': 'Cerca de {amount} por dia', it: 'Circa {amount} al giorno', es: 'Unos {amount} al día' },
@@ -494,20 +559,74 @@ export function localeFor(lang) {
   return LOCALE_BY_LANG[lang] || 'en-US'
 }
 
+// Reads an amount the person typed, in whichever way they wrote it: "12.50",
+// "12,50", "1,250.00", "1.250,00", "€ 12". Money fields are plain text fields
+// (a number field quietly drops a comma, so "12,50" arrived as 1250), which
+// makes this the one place that decides what a separator means.
+// - Both separators present: the last one is the decimal point.
+// - One separator once: a decimal point, unless it is followed by exactly
+//   three digits and isn't this language's decimal mark ("1,250" in English
+//   is twelve hundred and fifty; "1,250" in French is 1.25).
+// - One separator several times: thousands grouping.
+// Rounds to cents, so 0.004 reads as 0 and fails a "more than zero" check.
+// Returns NaN when it isn't a number.
+const DECIMAL_MARK = { en: '.', fr: ',', 'pt-BR': ',', it: ',', es: ',' }
+export function parseAmount(input, lang = 'en') {
+  if (typeof input === 'number') return Number.isFinite(input) ? Math.round(input * 100) / 100 : NaN
+  let s = String(input ?? '').trim().replace(/[\s\u00a0\u202f'’€$£]/g, '')
+  let sign = 1
+  if (/^[-−]/.test(s)) {
+    sign = -1
+    s = s.slice(1)
+  }
+  if (!s || !/^[\d.,]+$/.test(s) || !/\d/.test(s)) return NaN
+  const lastDot = s.lastIndexOf('.')
+  const lastComma = s.lastIndexOf(',')
+  let mark = null
+  if (lastDot >= 0 && lastComma >= 0) {
+    mark = lastDot > lastComma ? '.' : ','
+  } else if (lastDot >= 0 || lastComma >= 0) {
+    const sep = lastDot >= 0 ? '.' : ','
+    const times = s.split(sep).length - 1
+    const after = s.length - s.lastIndexOf(sep) - 1
+    if (times === 1 && !(after === 3 && sep !== (DECIMAL_MARK[lang] || '.'))) mark = sep
+  }
+  let whole = s
+  let frac = ''
+  if (mark) {
+    whole = s.slice(0, s.lastIndexOf(mark))
+    frac = s.slice(s.lastIndexOf(mark) + 1)
+  }
+  whole = whole.replace(/[.,]/g, '')
+  if (/[.,]/.test(frac)) return NaN
+  const n = Number(`${whole || '0'}.${frac || '0'}`)
+  if (!Number.isFinite(n)) return NaN
+  return (sign * Math.round(n * 100)) / 100
+}
+
 // Format a decimal amount as localized currency. Defaults to whole units
 // (no cents) to stay glanceable, matching the app's existing display, but
 // now with correct thousands separators and per-locale symbol placement.
+// Building a number formatter costs about 60 times more than using one,
+// and a long list formats thousands of amounts, so each one is kept.
+const moneyFormats = new Map()
 export function formatMoney(lang, currency, amount, { decimals = 0 } = {}) {
   const value = typeof amount === 'number' ? amount : 0
   const code = currency?.code || 'EUR'
   try {
-    return new Intl.NumberFormat(localeFor(lang), {
-      style: 'currency',
-      currency: code,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-      currencyDisplay: 'narrowSymbol'
-    }).format(value)
+    const key = `${lang}|${code}|${decimals}`
+    let f = moneyFormats.get(key)
+    if (!f) {
+      f = new Intl.NumberFormat(localeFor(lang), {
+        style: 'currency',
+        currency: code,
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+        currencyDisplay: 'narrowSymbol'
+      })
+      moneyFormats.set(key, f)
+    }
+    return f.format(value)
   } catch {
     const sym = currency?.symbol || ''
     return `${sym}${value.toFixed(decimals)}`

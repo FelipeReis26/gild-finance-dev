@@ -179,6 +179,12 @@ export function todayLocalDate() {
 // before that same day next month. Everything below works in pure
 // UTC-constructed dates so it's immune to the local timezone pitfalls
 // that caused an earlier bug — never mixed with local Date getters.
+// Newest first. Dates are ISO strings, which sort correctly as text, so
+// there's no need to build two Date objects per comparison.
+function byDateDesc(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0
+}
+
 function utcDate(y, m, d) {
   return new Date(Date.UTC(y, m - 1, d))
 }
@@ -253,21 +259,42 @@ function actualPayDate(y, m, rule) {
 // nearest working day before if that lands on a weekend — and ends
 // the day before the next period starts. With payDay=1 this is
 // exactly a plain calendar month.
-export function periodBounds(periodKey, payDay) {
-  const [y, m] = periodKey.split('-').map(Number)
-  const start = actualPayDate(y, m, payDay)
-  const nextKey = shiftMonthPrefix(periodKey, 1)
-  const [ny, nm] = nextKey.split('-').map(Number)
-  const nextStart = actualPayDate(ny, nm, payDay)
-  const end = new Date(nextStart.getTime() - 86400000)
-  return { start, end }
+// Period bounds are asked for thousands of times per screen (every row
+// of every summary), so each period's bounds are worked out once and kept
+// as timestamps plus ISO dates. A payday rule never changes a past
+// period's dates, so nothing here goes stale.
+const boundsCache = new Map()
+function cachedBounds(periodKey, payDay) {
+  const key = `${periodKey}|${typeof payDay === 'object' ? JSON.stringify(payDay) : payDay}`
+  let b = boundsCache.get(key)
+  if (!b) {
+    const [y, m] = periodKey.split('-').map(Number)
+    const start = actualPayDate(y, m, payDay)
+    const [ny, nm] = shiftMonthPrefix(periodKey, 1).split('-').map(Number)
+    const end = new Date(actualPayDate(ny, nm, payDay).getTime() - 86400000)
+    b = { startMs: start.getTime(), endMs: end.getTime(), startIso: start.toISOString().slice(0, 10), endIso: end.toISOString().slice(0, 10) }
+    if (boundsCache.size > 2000) boundsCache.clear()
+    boundsCache.set(key, b)
+  }
+  return b
 }
 
+export function periodBounds(periodKey, payDay) {
+  const b = cachedBounds(periodKey, payDay)
+  return { start: new Date(b.startMs), end: new Date(b.endMs) }
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 export function inPeriod(dateStr, periodKey, payDay) {
+  // A row with no usable date belongs to no period. Before this, one such row
+  // (from an import file) threw here and the whole app sat on "Loading".
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return false
+  const b = cachedBounds(periodKey, payDay)
+  // Plain YYYY-MM-DD dates sort as strings, which is far cheaper than dates.
+  if (ISO_DAY.test(dateStr)) return dateStr >= b.startIso && dateStr <= b.endIso
   const [y, m, d] = dateStr.split('-').map(Number)
   const target = utcDate(y, m, d).getTime()
-  const { start, end } = periodBounds(periodKey, payDay)
-  return target >= start.getTime() && target <= end.getTime()
+  return target >= b.startMs && target <= b.endMs
 }
 
 // Which period key today (or the given local date) falls inside, given a payday.
@@ -940,7 +967,7 @@ function toDisplayTransaction(t) {
 
 export async function getTransactions() {
   const list = loadTransactionsRaw()
-  return list.map(toDisplayTransaction).sort((a, b) => new Date(b.date) - new Date(a.date))
+  return list.map(toDisplayTransaction).sort((a, b) => byDateDesc(a.date, b.date))
 }
 
 // --- Category -> balance auto-link --------------------------------------
@@ -969,6 +996,9 @@ function applyAutoBalance(record) {
   if (record.type !== 'expense') return { record }
   const cat = loadCategoriesRaw().find((c) => c.id === record.categoryId)
   if (!cat?.linkedBalanceAccountId) return { record }
+  // Logged from that same card in Balances: the card already has its new
+  // balance, so taking the payment off again would count it twice.
+  if (record.balanceAccountId && record.balanceAccountId === cat.linkedBalanceAccountId) return { record }
   const accounts = loadBalancesRaw()
   const account = accounts.find((a) => a.id === cat.linkedBalanceAccountId)
   // Account deleted, or no longer a debt: skip silently. The transaction is
@@ -1001,6 +1031,10 @@ function reverseAutoBalance(record) {
 
 export async function addTransaction(tx) {
   const list = loadTransactionsRaw()
+  // Every screen checks the date first; this is the backstop, so a row can
+  // never be stored without one (it would belong to no period and break the
+  // Activity list).
+  if (!ISO_DAY.test(tx.date || '')) tx = { ...tx, date: todayLocal() }
   const { record, effect } = applyAutoBalance(
     withTransferFlag({ id: id(), ...tx, amount: toCents(tx.amount) }, loadCategoriesRaw())
   )
@@ -1064,10 +1098,28 @@ export async function importStatementRows(rows) {
 // Bulk import: adds a batch of transactions on top of what's already
 // there, rather than replacing anything, so a bank statement or
 // screenshot batch can be merged in safely.
+// Rows from an import file, kept only when they can be stored safely: a
+// real YYYY-MM-DD date, an amount of at least a cent, and expense or income
+// (anything else is read as an expense). The preview's isDuplicate flag is
+// for the screen only and is dropped. Anything that isn't a list gives none.
+export function cleanImportRows(list) {
+  if (!Array.isArray(list)) return []
+  const rows = []
+  for (const t of list) {
+    if (!t || typeof t !== 'object') continue
+    if (!ISO_DAY.test(t.date || '')) continue
+    const amount = typeof t.amount === 'number' ? t.amount : parseFloat(String(t.amount ?? '').replace(',', '.'))
+    if (!Number.isFinite(amount) || Math.round(amount * 100) < 1) continue
+    const { isDuplicate, ...rest } = t
+    rows.push({ ...rest, amount, type: t.type === 'income' ? 'income' : 'expense' })
+  }
+  return rows
+}
+
 export async function importTransactions(list) {
   const existing = loadTransactionsRaw()
   const cats = loadCategoriesRaw()
-  const added = list.map((t) => withTransferFlag({ id: id(), ...t, amount: toCents(t.amount) }, cats))
+  const added = cleanImportRows(list).map((t) => withTransferFlag({ ...t, id: id(), amount: toCents(t.amount) }, cats))
   save(KEYS.transactions, [...existing, ...added])
   return added.length
 }
@@ -1088,7 +1140,8 @@ function transactionFingerprint(t) {
 export async function findImportDuplicates(list) {
   const existing = await getTransactions()
   const existingFingerprints = new Set(existing.map(transactionFingerprint))
-  return list.map((t) => ({ ...t, isDuplicate: existingFingerprints.has(transactionFingerprint(t)) }))
+  // Keeps every row in order (Scan matches the flags back by position).
+  return (Array.isArray(list) ? list : []).map((t) => ({ ...t, isDuplicate: existingFingerprints.has(transactionFingerprint(t)) }))
 }
 
 export async function updateTransaction(txId, updates) {
@@ -1096,6 +1149,7 @@ export async function updateTransaction(txId, updates) {
   const tx = list.find((t) => t.id === txId)
   if (!tx) return null
   const finalUpdates = { ...updates }
+  if ('date' in finalUpdates && !ISO_DAY.test(finalUpdates.date || '')) delete finalUpdates.date
   if ('amount' in finalUpdates && finalUpdates.amount != null) {
     finalUpdates.amount = toCents(finalUpdates.amount)
   }
@@ -2164,7 +2218,7 @@ export async function deleteBalanceAccount(accountId) {
 function sortedEntries(account) {
   return account.entries
     .map((e, i) => ({ ...e, _i: i }))
-    .sort((a, b) => new Date(b.date) - new Date(a.date) || b._i - a._i)
+    .sort((a, b) => byDateDesc(a.date, b.date) || b._i - a._i)
 }
 
 export function latestEntry(account) {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { todayLocalDate, latestEntry, primaryAccountId } from '../db.js'
-import { formatMoney } from '../i18n.js'
+import { formatMoney, parseAmount } from '../i18n.js'
 
 export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
   const {
@@ -45,9 +45,17 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
   }, [type, categories])
 
   async function handleSave() {
-    const value = parseFloat(amount)
-    if (!amount || isNaN(value) || value <= 0) {
+    // parseAmount reads "12,50" and "12.50" alike and rounds to cents, so a
+    // sub-cent amount (0.004) reads as 0 and is refused here.
+    const value = parseAmount(amount, language)
+    if (!(value > 0)) {
       setError(t('enterValidAmount'))
+      return
+    }
+    // A cleared date field (iOS has a Reset button on it) would save a row
+    // that belongs to no period and can't be drawn in Activity.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
+      setError(t('enterValidDate'))
       return
     }
     const movesTo = isTransferCategory && counterAccountId && counterAccountId !== accountId ? counterAccountId : undefined
@@ -122,8 +130,9 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
         </label>
         <input
           className="amount-input"
-          type="number"
+          type="text"
           inputMode="decimal"
+          autoComplete="off"
           placeholder="0.00"
           autoFocus={!editingId}
           value={amount}
@@ -170,8 +179,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
               (() => {
                 const acc = owedAccounts.find((a) => a.id === repaymentId)
                 const outstanding = latestEntry(acc)?.value || 0
-                const value = parseFloat(amount)
-                if (!acc || isNaN(value) || value <= 0) return null
+                const value = parseAmount(amount, language)
+                if (!acc || !(value > 0)) return null
                 const left = Math.max(0, outstanding - value)
                 return (
                   <p className="row-sub" style={{ margin: '-8px 2px 14px', color: 'var(--credit)' }}>
@@ -215,7 +224,10 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
         )}
 
         <label className="field-label">{t('date')}</label>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <input type="date" value={date} onChange={(e) => {
+          setDate(e.target.value)
+          setError('')
+        }} />
 
         <label className="field-label">{t('noteOptional')}</label>
         <input

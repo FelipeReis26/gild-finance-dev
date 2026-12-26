@@ -137,5 +137,39 @@ ok(db.currentPeriodKey(19, '2026-11-20') === '2026-11' && db.currentPeriodKey(19
 ok(st.cleanBoiDetails('P2011US 35.16@0.91296', '2026-11-23').name === 'Card purchase (USD 35.16)' && st.cleanBoiDetails('P2011US 35.16@0.91296', '2026-11-23').date === '2026-11-20', 'BOI P-code foreign card purchase')
 ok(st.cleanBoiDetails('NEPOSCHGUSD 000000.64', '2026-11-23').name === 'Non-euro transaction fee', 'BOI card fee line')
 
+// --- 7. a card line still settling has no POS prefix -------------------------
+{
+  const c = st.cleanBoiDetails('24DEC Musicco P4AFA7', '2026-12-26')
+  ok(c.date === '2026-12-24' && c.name === 'Musicco P4afa7', `BOI line without POS reads its date code (${c.date} ${c.name})`)
+  ok(st.cleanBoiDetails('POS19DEC Revolut**000', '2026-12-21').name === 'Revolut top-up', 'BOI Revolut card top-up gets a plain name')
+  const bills = [{ id: 'mu', name: 'Music', amount: 9.99, categoryId: 'trips', dueDay: 25, payments: { '2026-11': { paidDate: '2026-11-24', transactionId: 'sp' } } }]
+  const existing = [{ id: 'sp', type: 'expense', amount: 9.99, categoryId: 'trips', date: '2026-11-24', note: 'Music', bankNote: 'POS24NOV MUSICCO P49A', accountId: 'main', source: 'bill' }]
+  const parsed = { bank: 'boi', bankName: 'Bank of Ireland', product: 'current', rows: [{ date: '2026-12-24', name: 'Musicco P4afa7', bankNote: '24DEC MUSICCO P4AFA7', amount: -9.99 }] }
+  const res = st.prepareImport({ parsed, accountId: 'main', transactions: existing, bills, categories: cats, accounts, payDay: 19 })
+  ok(res.rows[0].billId === 'mu', 'the settling line still pays its bill')
+}
+
+// --- 8. one-off notes don't carry over to transfers or payments to people ----
+{
+  const existing = [
+    { id: 'p1', type: 'expense', amount: 40, categoryId: 'trips', date: '2026-11-20', note: 'Hotel, my half', bankNote: 'Transfer to JANE DOE · Reference: Hotel', accountId: 'rev', source: 'import' },
+    { id: 's1', type: 'expense', amount: 12, categoryId: 'taxis', date: '2026-11-21', note: 'Taxi home', bankNote: 'Cabco · To: Cabco, Dublin', accountId: 'rev', source: 'import' },
+    { id: 'm1', type: 'expense', amount: 5, categoryId: 'transfers', transfer: true, counterAccountId: 'main', date: '2026-11-22', note: 'To savings (for the hotel)', bankNote: 'To EUR Pot', accountId: 'rev', source: 'import' }
+  ]
+  const parsed = {
+    bank: 'revolut', bankName: 'Revolut', product: 'current',
+    rows: [
+      { date: '2026-12-10', name: 'Transfer to JANE DOE', bankNote: 'Transfer to JANE DOE · Reference: Concert tickets · To: JANE DOE', amount: -60 },
+      { date: '2026-12-11', name: 'Cabco', bankNote: 'Cabco · To: Cabco, Dublin', amount: -15 },
+      { date: '2026-12-12', name: 'To EUR Pot', bankNote: 'To EUR Pot', amount: -7 }
+    ]
+  }
+  const res = st.prepareImport({ parsed, accountId: 'rev', transactions: existing, bills: [], categories: cats, accounts, payDay: 19 })
+  const [p, sh, mv] = res.rows
+  ok(p.note === 'Transfer to JANE DOE · Concert tickets', `a payment to a person keeps its own reference (${p.note})`)
+  ok(sh.note === 'Taxi home' && sh.categoryId === 'taxis', `a shop still borrows its old note and category (${sh.note})`)
+  ok(mv.note === 'To EUR Pot' && mv.transfer, `a transfer starts from the bank's words (${mv.note})`)
+}
+
 console.log(`importfixes: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

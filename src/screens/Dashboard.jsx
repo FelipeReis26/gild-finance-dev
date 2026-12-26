@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext.jsx'
 import BreakdownRing from '../components/BreakdownRing.jsx'
 import ApplePayCard from '../components/ApplePayCard.jsx'
 import { useSwipe } from '../useSwipe.js'
-import { formatMoney, formatMonthShort, localeFor, tf } from '../i18n.js'
+import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i18n.js'
 import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
 
 const DAY_MS = 86400000
@@ -714,7 +714,8 @@ function CategoryRow({ c, money, t, onSelectCategory }) {
 function BalancePrompt({ row, account, money, shortDate, language, t }) {
   const { accounts, transactions, updateAccount } = useApp()
   const [value, setValue] = useState('')
-  const real = parseFloat(String(value).replace(',', '.'))
+  // "1,205.38" used to read as 1.205: the first comma became the point
+  const real = parseAmount(value, language)
   if (!account) return null
   const save = () => {
     if (isNaN(real)) return

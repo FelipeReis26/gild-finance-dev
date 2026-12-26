@@ -3,9 +3,10 @@ import { useApp } from '../context/AppContext.jsx'
 import { findImportDuplicates, getMerchantMap, rememberMerchantCategory, lookupMerchantCategory } from '../db.js'
 import { scanImages, parseReceiptText, learnFromHistory } from '../receipt.js'
 import StatementImport from './StatementImport.jsx'
+import { parseAmount } from '../i18n.js'
 
 export default function ScanImport({ onConfirmed }) {
-  const { categories, transactions, addTransaction, t } = useApp()
+  const { categories, transactions, language, addTransaction, t } = useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const [scanning, setScanning] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
@@ -80,8 +81,7 @@ export default function ScanImport({ onConfirmed }) {
 
   async function handleConfirmAll() {
     const valid = results.filter((r) => {
-      const v = parseFloat(r.amount)
-      return !isNaN(v) && v > 0
+      return parseAmount(r.amount, language) > 0
     })
     if (!valid.length) {
       setError(t('enterValidAmount'))
@@ -90,7 +90,7 @@ export default function ScanImport({ onConfirmed }) {
     for (const r of valid) {
       await addTransaction({
         type: 'expense',
-        amount: parseFloat(r.amount),
+        amount: parseAmount(r.amount, language),
         categoryId: r.guessedCategoryId,
         date: r.date,
         note: r.merchant
@@ -240,7 +240,8 @@ export default function ScanImport({ onConfirmed }) {
           </div>
           <input
             className="amount-input"
-            type="number"
+            type="text"
+            autoComplete="off"
             inputMode="decimal"
             value={r.amount}
             onChange={(e) => {

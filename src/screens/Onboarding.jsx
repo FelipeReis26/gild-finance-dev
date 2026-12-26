@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db.js'
-import { languageOptions, localeFor } from '../i18n.js'
+import { languageOptions, localeFor, parseAmount } from '../i18n.js'
 import { t as translate } from '../i18n.js'
 
 const STEPS = ['welcome', 'money', 'categories', 'income', 'finish']
@@ -54,9 +54,10 @@ export default function Onboarding({ onDone }) {
     for (const c of categories) {
       if (!kept[c.id]) await db.deleteCategory(c.id)
     }
-    if (!incomeSkipped && incomeAmount && !isNaN(parseFloat(incomeAmount))) {
+    const income = parseAmount(incomeAmount, lang)
+    if (!incomeSkipped && income > 0) {
       await db.addTransaction({
-        amount: parseFloat(incomeAmount),
+        amount: income,
         type: 'income',
         categoryId: 'wages',
         date: db.todayLocalDate(),
@@ -187,7 +188,8 @@ export default function Onboarding({ onDone }) {
               <label className="field-label">{t('amount')}</label>
               <input
                 className="amount-input"
-                type="number"
+                type="text"
+                autoComplete="off"
                 inputMode="decimal"
                 placeholder="0.00"
                 value={incomeAmount}

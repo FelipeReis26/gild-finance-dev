@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
+import { parseAmount } from '../i18n.js'
 
 export default function AddBill({ prefill, editingId, onDone }) {
-  const { categories, currency, addBill, updateBill, t } = useApp()
+  const { categories, currency, language, addBill, updateBill, t } = useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const [name, setName] = useState(prefill?.name || '')
   const [amount, setAmount] = useState(prefill?.amount != null ? String(prefill.amount) : '')
@@ -17,13 +18,13 @@ export default function AddBill({ prefill, editingId, onDone }) {
     current && !expenseCategories.some((c) => c.id === current.id) ? [...expenseCategories, current] : expenseCategories
 
   async function handleSave() {
-    const value = parseFloat(amount)
+    const value = parseAmount(amount, language)
     const day = parseInt(dueDay, 10)
     if (!name.trim()) {
       setError(t('billName'))
       return
     }
-    if (!amount || isNaN(value) || value <= 0) {
+    if (!(value > 0)) {
       setError(t('enterValidAmount'))
       return
     }
@@ -62,7 +63,8 @@ export default function AddBill({ prefill, editingId, onDone }) {
         </label>
         <input
           className="amount-input"
-          type="number"
+          type="text"
+          autoComplete="off"
           inputMode="decimal"
           placeholder="0.00"
           value={amount}

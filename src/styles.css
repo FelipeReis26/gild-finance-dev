@@ -1665,3 +1665,32 @@ input[type='date'] {
   white-space: nowrap;
   font-size: 12px;
 }
+
+/* Account and sync: sign-in screen, sync dot, account facts */
+.cloud-gate { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding-top: calc(24px + env(safe-area-inset-top)); }
+.cloud-gate .screen { display: flex; flex-direction: column; gap: 16px; }
+.cloud-word { font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: 0.22em; text-align: center; margin: 0; color: var(--ink); }
+.cloud-note { display: flex; gap: 12px; align-items: flex-start; padding: 0 6px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.cloud-note .ti { color: var(--gold); font-size: 16px; margin-top: 1px; }
+.cloud-note p { margin: 0; }
+.cloud-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
+.cloud-counts > div { background: var(--plate-2); border: 1px solid var(--rule-soft); border-radius: 14px; padding: 10px; text-align: center; }
+.cloud-counts b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.cloud-counts span { font-size: 12px; color: var(--ink-2); }
+.cloud-small { font-size: 12px; line-height: 1.5; color: var(--ink-3); margin: 0; }
+.cloud-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; }
+.cloud-link { background: none; border: none; padding: 12px 0; min-height: 44px; color: var(--gold); font: 500 14px var(--ui); cursor: pointer; }
+.cloud-link.is-quiet { color: var(--ink-2); }
+.cloud-full { width: 100%; margin-top: 8px; }
+.cloud-facts { padding-top: 6px; padding-bottom: 6px; }
+.cloud-fact { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--rule-soft); font-size: 14px; }
+.cloud-fact:first-child { border-top: 0; }
+.cloud-fact span:last-child { color: var(--ink-2); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.cloud-fact .is-ok { color: var(--credit); }
+.cloud-fact .is-bad { color: var(--danger-text); }
+.sync-dot { margin-left: auto; background: none; border: none; font-family: var(--ui); display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; font-size: 12px; color: var(--ink-3); cursor: pointer; }
+.sync-dot-mark { width: 7px; height: 7px; border-radius: 50%; background: var(--credit); }
+.sync-dot.is-syncing .sync-dot-mark { background: var(--gold); animation: sync-pulse 1.2s ease-in-out infinite; }
+.sync-dot.is-offline .sync-dot-mark, .sync-dot.is-error .sync-dot-mark, .sync-dot.is-locked .sync-dot-mark { background: var(--danger); }
+@keyframes sync-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sync-dot.is-syncing .sync-dot-mark { animation: none; } }

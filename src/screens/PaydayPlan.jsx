@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { planOverview, setPlanState, currentPeriodKey, periodLabel, getPeriodLimits, setPeriodLimit } from '../db.js'
-import { formatMoney, localeFor, tf } from '../i18n.js'
+import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 
 // The payday plan: one screen that splits the pay across bills, what's set
 // aside (savings, a trip pot, the card payment) and the spending limits, with
@@ -39,7 +39,7 @@ export default function PaydayPlan({ onDone }) {
   }, [])
 
   const num = (v) => {
-    const n = parseFloat(String(v).replace(',', '.'))
+    const n = parseAmount(v, language)
     return Number.isFinite(n) && n > 0 ? n : 0
   }
   const asideTotal = Object.values(aside).reduce((sum, v) => sum + num(v), 0)
@@ -103,7 +103,7 @@ export default function PaydayPlan({ onDone }) {
             <span className="plan-label">{t('planIncome')}</span>
             <span className="plan-sub">{plan.incomeIsEstimate ? t('planIncomeEstimate') : t('planIncomeActual')}</span>
           </span>
-          <input className="plan-input" type="number" inputMode="decimal" value={income} onChange={(e) => setIncome(e.target.value)} />
+          <input className="plan-input" type="text" autoComplete="off" inputMode="decimal" value={income} onChange={(e) => setIncome(e.target.value)} />
         </label>
       </div>
 
@@ -146,7 +146,7 @@ export default function PaydayPlan({ onDone }) {
                   </span>
                   <input
                     className="plan-input"
-                    type="number"
+                    type="text" autoComplete="off"
                     inputMode="decimal"
                     value={aside[bill.id]}
                     onChange={(e) => setAside({ ...aside, [bill.id]: e.target.value })}
@@ -175,7 +175,7 @@ export default function PaydayPlan({ onDone }) {
             </span>
             <input
               className="plan-input"
-              type="number"
+              type="text" autoComplete="off"
               inputMode="decimal"
               placeholder="—"
               value={limits[c.id]}

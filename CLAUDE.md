@@ -1,6 +1,6 @@
 # Gild
 
-A private pay-period budget tracker. Everything stays on the device: no server, no account, no bank connection. It runs as a web app on Vercel and as an iPhone app (Capacitor) that carries its own copy of the web build. Pay periods start on the payday (the 19th by default, moved back off weekends), not on the 1st.
+A private pay-period budget tracker. Data lives on the device, with optional end-to-end encrypted sync through Felipe's personal Supabase so the website and the phone show the same data. No bank connection. It runs as a web app on Vercel and as an iPhone app (Capacitor) that carries its own copy of the web build. Pay periods start on the payday (the 19th by default, moved back off weekends), not on the 1st.
 
 ## Accounts
 
@@ -9,6 +9,7 @@ A private pay-period budget tracker. Everything stays on the device: no server, 
 - Local git identity: `Felipe Reis <78143596+FelipeReis26@users.noreply.github.com>`. Check `git config user.email` before every commit; the machine's global identity is the work one.
 - Pushes go through the repo's deploy key: ssh alias `github-gild`, key `~/.ssh/gild_deploy`, push URL `git@github-gild:FelipeReis26/gild-finance-dev.git`. Never use the work `gh` login here, and never `gh auth login` / `switch`.
 - PRs use a fine-grained token from the Keychain, passed per command: `GH_TOKEN="$(security find-generic-password -a FelipeReis26 -s gild-github-pat -w)" gh pr create --repo FelipeReis26/gild-finance-dev ...`. Never print it.
+- Sync is Felipe's personal Supabase (project `gild`). Only the Project URL and the publishable key go in the app, in `src/cloud/config.js` so every build has them (env `VITE_SUPABASE_URL` / `VITE_SUPABASE_KEY` can override). Both are public by design. Never the secret or service role key.
 - Hosting is Felipe's personal Vercel. `netlify.toml` and `codemagic.yaml` are left over from earlier setups.
 
 ## Branches and the commit routine
@@ -43,12 +44,22 @@ A private pay-period budget tracker. Everything stays on the device: no server, 
 - `ft_tripsy_token` is a secret: stored raw, never exported in backups, never printed.
 - Real data files live outside the repo, in `~/Desktop/Claude/GILD/Gild-DEV/Extras - Don't upload/`. Never copy them into the repo or the gitignored mock folder.
 
+## Sync
+
+- `src/cloud/`: `crypto.js` (AES-GCM; a random data key wrapped by a PBKDF2 key from the password), `sync.js` (pull then push; per-record for `ft_transactions`, whole values for the other synced keys; newest `client_ts` wins), `remote.js` (Supabase calls), `index.js` (the `cloud` singleton and status), `keystore.js` (data key in IndexedDB).
+- The server only holds ciphertext. A forgotten password can't be recovered by anyone: a reset makes a new password, and the next device that still has the key rewraps it. A device with no key and the wrong vault offers "relock with this device's data".
+- Device-only keys never sync: passcode, add-to-home banner, Tripsy cache and token, Apple Pay inbox, schema version.
+- The website shows the sign-in screen until it's linked. The phone keeps working signed out; sign-in is in Settings → Account and sync.
+- `supabase/schema.sql` is the whole server side (tables, RLS, the `gild_push` function). Run it in the SQL editor on a new project.
+
 ## Design
 
 Visual or layout changes need a mock that Felipe has seen and picked before they're built. Every text field is at least 16px on mobile, or iOS zooms in on tap. Don't fix that with `maximum-scale`.
 
 ## Decisions
 
+- 26 Dec 2026 (later): data-safety fixes from the UI and functionality audit. Money fields are text fields read by `parseAmount` in i18n.js (either decimal mark, thousands grouping, rounds to cents), because a number field dropped the comma and "12,50" saved as 1250; the balance prompt read "1,205.38" as 1.205. Add/Edit transaction refuses a missing date and sub-cent amounts; `addTransaction`/`updateTransaction` never store an empty date; `inPeriod` returns false for a missing date instead of throwing; JSON import keeps only rows with a real date and amount (`cleanImportRows`); Activity shows a broken-date row under "No date" instead of crashing. A payment logged from a debt card in Balances isn't taken off again by the category link. Unticking a paid bill deletes its payment with Undo (which re-ticks the bill). Tests in tests/datasafety.test.mjs.
+- 26 Dec 2026: Gild becomes a hosted app with end-to-end encrypted sync (Supabase, email and password, phone layout first). On a laptop the website shows the "Open on your phone" card (MobileGuard) until someone signs in, with "Continue here anyway"; signed-in and native users skip it. Smoothness pass from profiling: pay-period bounds are cached and compared as ISO strings, sorts compare date strings, money formatters are reused, Activity draws 60 rows at a time with memoised rows, Scan and Settings load on demand, and fonts no longer block the first paint.
 - 8 Dec 2026: the dashboard dial now shows "Free until payday": the real balances of spending accounts and cash, less bills and transfers still due this period (`freeUntilPayday` in db.js). Savings pots and cards don't count; an account's role comes from Settings → Accounts, or from the balance a bill tracks into it. The old safe-to-spend figure stays underneath as "This pay vs this period" (green when the pay covers the period), with money paid into savings shown on its own line. A statement import sets the account's balance from its closing figure; a bank balance more than 3 days old gets a "What's in … now?" prompt above the dial.
 - 8 Dec 2026: on import, two rows at the same price a few days apart only count as one payment when the bank's shop text matches too (Netflix and Spotify at the same price were being merged). BOI's `P…` foreign card lines and `NEPOSCHG` fee lines are read like the contactless ones. BOI PDF statements still don't import in the app (CSV only).
 - 8 Dec 2026: money in under a spending category (a refund, someone's share paid back) comes off that category and off spending, not counted as income. Revolut PDF statements import (in or out read from the running balance). On import, rows that look like moves between own accounts claim their transfer pair first, and a bill ticked as paid late matches the bank's row anywhere in the same pay period.

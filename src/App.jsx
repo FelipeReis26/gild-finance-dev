@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AppProvider } from './context/AppContext.jsx'
 import NavBar from './components/NavBar.jsx'
 import Dashboard from './screens/Dashboard.jsx'
@@ -6,8 +6,6 @@ import AddTransaction from './screens/AddTransaction.jsx'
 import Transactions from './screens/Transactions.jsx'
 import Bills from './screens/Bills.jsx'
 import AddBill from './screens/AddBill.jsx'
-import ScanImport from './screens/ScanImport.jsx'
-import Settings from './screens/Settings.jsx'
 import Balances from './screens/Balances.jsx'
 import Subscriptions from './screens/Subscriptions.jsx'
 import PaydayPlan from './screens/PaydayPlan.jsx'
@@ -17,15 +15,13 @@ import NoticeToast from './components/NoticeToast.jsx'
 import Lock from './screens/Lock.jsx'
 import Onboarding from './screens/Onboarding.jsx'
 import AddToHomeScreenBanner from './screens/AddToHomeScreenBanner.jsx'
-import MobileGuard from './screens/MobileGuard.jsx'
 import { getPasscode, isFirstRun } from './db.js'
 import { useEdgeSwipeBack } from './useSwipe.js'
 
-function isMobileDevice() {
-  const uaMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-  const smallViewport = window.innerWidth <= 700
-  return uaMobile || smallViewport
-}
+// Scan (with its text reader) and Settings (with statement import) are the
+// heaviest screens, so they load the first time they're opened.
+const ScanImport = lazy(() => import('./screens/ScanImport.jsx'))
+const Settings = lazy(() => import('./screens/Settings.jsx'))
 
 export default function App() {
   const [tab, setTab] = useState('dashboard')
@@ -38,7 +34,6 @@ export default function App() {
   const [locked, setLocked] = useState(null) // null = checking, true/false after
   const [needsOnboarding, setNeedsOnboarding] = useState(null)
   const [settingsInitialView, setSettingsInitialView] = useState(null)
-  const [bypassGuard, setBypassGuard] = useState(false)
 
   useEffect(() => {
     getPasscode().then((code) => setLocked(!!code))
@@ -88,10 +83,6 @@ export default function App() {
   }
 
   const edgeSwipe = useEdgeSwipeBack(goBack)
-
-  if (!bypassGuard && !isMobileDevice()) {
-    return <MobileGuard onContinue={() => setBypassGuard(true)} />
-  }
 
   if (locked === null || needsOnboarding === null) return null
   if (locked) return <Lock onUnlock={() => setLocked(false)} />
@@ -154,8 +145,10 @@ export default function App() {
           {!overlay && tab === 'bills' && (
             <Bills onAddBill={() => setOverlay('addBill')} onEditBill={openEditBill} onPlan={() => setOverlay('plan')} />
           )}
-          {!overlay && tab === 'scan' && <ScanImport onConfirmed={() => setTab('dashboard')} />}
-          {!overlay && tab === 'settings' && <Settings initialView={settingsInitialView} />}
+          <Suspense fallback={null}>
+            {!overlay && tab === 'scan' && <ScanImport onConfirmed={() => setTab('dashboard')} />}
+            {!overlay && tab === 'settings' && <Settings initialView={settingsInitialView} />}
+          </Suspense>
           {!overlay && tab === 'balances' && <Balances />}
           {!overlay && tab === 'subscriptions' && <Subscriptions />}
         </main>

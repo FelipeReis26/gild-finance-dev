@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { latestEntry, previousEntry, todayLocalDate } from '../db.js'
-import { formatMoney } from '../i18n.js'
+import { formatMoney, parseAmount } from '../i18n.js'
 
 export default function Balances() {
   const { balances, categories, currency, language, addBalanceAccount, addBalanceEntry, addTransaction, removeBalanceAccount, setBalanceGoal, t } =
     useApp()
   const money = (v) => formatMoney(language, currency, v)
+  // Typed amounts read with either decimal mark (see parseAmount).
+  const amt = (v) => parseAmount(v, language)
 
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
@@ -25,7 +27,7 @@ export default function Balances() {
   const [goalEdit, setGoalEdit] = useState(null)
 
   async function saveGoal() {
-    const target = goalEdit.debt ? 0 : parseFloat(goalEdit.target)
+    const target = goalEdit.debt ? 0 : amt(goalEdit.target)
     if ((!goalEdit.debt && !(target > 0)) || !goalEdit.by) return
     await setBalanceGoal(goalEdit.id, { target, by: goalEdit.by })
     setGoalEdit(null)
@@ -83,7 +85,7 @@ export default function Balances() {
     .reduce((sum, a) => sum + (latestEntry(a)?.value || 0), 0)
 
   async function handleAddAccount() {
-    const value = parseFloat(openingValue)
+    const value = amt(openingValue)
     if (!name.trim()) {
       setError(type === 'owed' ? t('theirName') : t('billName'))
       return
@@ -100,7 +102,7 @@ export default function Balances() {
   }
 
   async function handleAddEntry(accountId, mode) {
-    const entered = parseFloat(updateValue)
+    const entered = amt(updateValue)
     if (isNaN(entered)) return
     const account = balances.find((a) => a.id === accountId)
     const today = todayLocalDate()
@@ -200,8 +202,9 @@ export default function Balances() {
                     </label>
                     <div className="row gap">
                       <input
-                        type="number"
+                        type="text"
                         inputMode="decimal"
+                        autoComplete="off"
                         placeholder="0.00"
                         value={updateValue}
                         onChange={(e) => setUpdateValue(e.target.value)}
@@ -233,12 +236,12 @@ export default function Balances() {
                             ))}
                           </select>
                         )}
-                        {parseFloat(updateValue) > 0 && (
+                        {amt(updateValue) > 0 && (
                           <p className="row-sub" style={{ margin: '8px 0 0', color: 'var(--credit)' }}>
-                            {money(latest.value)} → {money(projectedBalance(a, parseFloat(updateValue)))}{' '}
+                            {money(latest.value)} → {money(projectedBalance(a, amt(updateValue)))}{' '}
                             {a.type === 'savings'
                               ? t('savedLabel')
-                              : projectedBalance(a, parseFloat(updateValue)) === 0
+                              : projectedBalance(a, amt(updateValue)) === 0
                                 ? t('settledUp')
                                 : t('stillOwed')}
                           </p>
@@ -252,8 +255,9 @@ export default function Balances() {
                       <>
                         <label className="field-label">{t('goalTarget')}</label>
                         <input
-                          type="number"
+                          type="text"
                           inputMode="decimal"
+                          autoComplete="off"
                           placeholder="0.00"
                           value={goalEdit.target}
                           onChange={(e) => setGoalEdit({ ...goalEdit, target: e.target.value })}
@@ -342,8 +346,9 @@ export default function Balances() {
 
           <p className="field-label">{type === 'owed' ? t('amountTheyOweYou') : t('currentBalance')}</p>
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
+            autoComplete="off"
             placeholder="0.00"
             value={openingValue}
             onChange={(e) => setOpeningValue(e.target.value)}

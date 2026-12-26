@@ -7,7 +7,10 @@
     <link rel="stylesheet" href="/tabler-icons.min.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&family=Cinzel:wght@500;600;700&display=swap" rel="stylesheet" />
+    <!-- Fonts load without holding up the first paint: on a slow connection
+         the app shows straight away and the fonts swap in when they arrive. -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&family=Cinzel:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&family=Cinzel:wght@500;600;700&display=swap" rel="stylesheet" /></noscript>
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />

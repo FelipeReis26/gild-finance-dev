@@ -89,6 +89,15 @@ export function AppProvider({ children }) {
     [selectedMonth, payDay]
   )
 
+  // Another device's changes, just written into localStorage by sync: show them.
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  useEffect(() => {
+    const onSynced = () => refreshRef.current()
+    window.addEventListener('gild:synced', onSynced)
+    return () => window.removeEventListener('gild:synced', onSynced)
+  }, [])
+
   useEffect(() => {
     // On first load, figure out which pay period "now" falls into before
     // fetching anything else, so the very first render already shows the
@@ -101,14 +110,13 @@ export function AppProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // refresh() sets the month along with that month's figures, so the screen
+  // never draws the new month with the old month's summary.
   function changeMonth(delta) {
-    const next = shiftMonth(selectedMonth, delta)
-    setSelectedMonth(next)
-    refresh(next)
+    refresh(shiftMonth(selectedMonth, delta))
   }
 
   function goToMonth(monthKey) {
-    setSelectedMonth(monthKey)
     refresh(monthKey)
   }
 
@@ -266,12 +274,23 @@ export function AppProvider({ children }) {
     [refresh, selectedMonth]
   )
 
+  // Unticking a paid bill takes away the payment that ticked it, and that
+  // row may have been edited to the real amount or come from a bank import.
+  // So it goes the same way as any delete, with Undo, and Undo ticks the bill
+  // again (restoreTransaction re-links it). Only a payment with no row
+  // behind it is simply cleared.
   const unpayBill = useCallback(
     async (billId, month) => {
-      await db.markBillUnpaid(billId, month || selectedMonth)
+      const period = month || selectedMonth
+      const txId = bills.find((b) => b.id === billId)?.payments?.[period]?.transactionId
+      if (txId && transactions.some((t) => t.id === txId)) {
+        await deleteTransactionWithUndo(txId)
+        return
+      }
+      await db.markBillUnpaid(billId, period)
       await refresh()
     },
-    [refresh, selectedMonth]
+    [refresh, selectedMonth, bills, transactions, deleteTransactionWithUndo]
   )
 
   const removeBill = useCallback(
@@ -440,10 +459,8 @@ export function AppProvider({ children }) {
   // Tripsy: the trips last read (kept for offline), and a refresh that reads
   // them again, saves them and moves any goal that follows a trip.
   const [tripsy, setTripsy] = useState({ trips: [], fetchedAt: null, connected: false, error: null, loading: false })
-  // the latest refresh, so a Tripsy read that finishes later doesn't refresh
-  // with the month that was showing when it started
-  const refreshRef = useRef(refresh)
-  refreshRef.current = refresh
+  // refreshRef (above) is the latest refresh, so a Tripsy read that finishes
+  // later doesn't refresh with the month that was showing when it started.
 
   const refreshTripsy = useCallback(
     async ({ force = false, token } = {}) => {

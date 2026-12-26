@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
+import { cloud } from '../cloud/index.js'
+import { useCloudStatus } from '../cloud/useCloud.js'
 
 // App chrome: a fixed top bar (hamburger + wordmark) and a slide-in
 // drawer holding every destination. The drawer is the collapsable
@@ -7,6 +9,7 @@ import { useApp } from '../context/AppContext.jsx'
 // every screen one tap away.
 export default function NavBar({ active, onChange }) {
   const { t } = useApp()
+  const sync = useCloudStatus()
   const [open, setOpen] = useState(false)
   const burgerRef = useRef(null)
   const drawerRef = useRef(null)
@@ -55,6 +58,15 @@ export default function NavBar({ active, onChange }) {
           <i className="ti ti-menu-2" aria-hidden="true"></i>
         </button>
         <span className="wordmark">GILD</span>
+        {cloud.configured && !['off', 'signedOut'].includes(sync.state) && (
+          // green synced, gold syncing, coral offline or needing a sign-in
+          <button type="button" className={`sync-dot is-${sync.state}`} aria-live="polite" onClick={() => onChange('settings')}>
+            <span className="sync-dot-mark" aria-hidden="true" />
+            <span className="sync-dot-label">
+              {{ synced: t('syncSynced'), syncing: t('syncSyncing'), offline: t('syncOffline'), error: t('syncError'), locked: t('syncLocked') }[sync.state] || ''}
+            </span>
+          </button>
+        )}
       </header>
 
       {open && (

@@ -1,17 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
+import BreakdownRing from '../components/BreakdownRing.jsx'
+import ApplePayCard from '../components/ApplePayCard.jsx'
 import { useSwipe } from '../useSwipe.js'
-import { formatMoney, formatMonthShort, localeFor } from '../i18n.js'
-import { periodBounds, currentPeriodKey, todayLocalDate, runningBalance } from '../db.js'
+import { useDesktop } from '../useDesktop.js'
+import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
+import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i18n.js'
+import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
 
 const DAY_MS = 86400000
 
-export default function Dashboard({ onAddTransaction, onSelectCategory }) {
-  const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, cash, transactions, t } =
+export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onOpenTrip, onNavigate }) {
+  const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, accounts, transactions, bills, balances, categories, tripsy, t } =
     useApp()
   const swipe = useSwipe({ onSwipeLeft: () => changeMonth(1), onSwipeRight: () => changeMonth(-1) })
-  const [showInsights, setShowInsights] = useState(false)
+  const desktop = useDesktop()
+  // Desktop has the room, so the spending and income rings start open there.
+  const [showInsights, setShowInsights] = useState(desktop)
   const [showUnused, setShowUnused] = useState(false)
+  const categoriesRef = useRef(null)
+  // Payday card: the first three days of a period, until planned or put off.
+  const [planState, setPlanStateLocal] = useState(undefined)
+  const nowKey = currentPeriodKey(payDay)
+  useEffect(() => {
+    getPlanState(nowKey).then((st) => setPlanStateLocal(st))
+  }, [nowKey])
 
   if (!summary) return <p className="muted">Loading</p>
 
@@ -40,38 +53,97 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
   const elapsedDays = isCurrent ? dayIndex - 1 : isFuture ? 0 : totalDays
   const todayIdx = isCurrent ? dayIndex - 1 : -1
 
-  const left = summary.left
+  // Safe to spend: the current period subtracts the bills still due and the
+  // money set aside for savings, so the dial answers "what can I still spend"
+  // rather than "income minus spending". Other periods keep the plain figure:
+  // an ended period's bills are history, and a coming one has no pay in yet.
+  const safe = isCurrent ? safeToSpend(summary, bills, categories, selectedMonth, { transactions, balances, payDay }) : null
+  // Free until payday: the dial's figure in the current period once any
+  // spending account has a balance. It reads what's really in the accounts,
+  // so money kept from before payday counts; safeToSpend's figure stays
+  // underneath as "this pay vs this period".
+  const fup = isCurrent ? freeUntilPayday({ accounts, transactions, bills, balances, categories, periodKey: selectedMonth }) : null
+  const useFree = fup?.free != null
+  const left = useFree ? fup.free : safe ? safe.safe : summary.left
   const over = left < 0
   const perDay = isCurrent && daysRemaining > 0 ? left / daysRemaining : null
+  const endLabel = end.toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const goals = (balances || [])
+    .filter((a) => (a.type === 'savings' || a.type === 'debt') && a.goal)
+    .map((a) => ({ account: a, p: goalProgress(a, bills, payDay) }))
+    .filter((g) => g.p)
   const daysWord = daysRemaining === 1 ? t('dayLeft') : t('daysLeft')
   // Past periods have ended; a period that hasn't started yet is upcoming —
   // never label a future period "ended".
   const periodState = isCurrent ? `${daysRemaining} ${daysWord}` : isFuture ? t('upcoming') : t('periodEnded')
   // The dial's accessible story leads with the focal fact — what's left —
   // then the pace, matching what the sighted eye reads at center.
-  const dialLabel = `${over ? t('overspent') : t('leftToSpend')}: ${money(Math.abs(left))} · ${periodState}${
-    isCurrent && perDay != null && !over ? ` · ${money(perDay)}/${t('perDay')}` : ''
-  } · ${t('income')} ${money(summary.income)} · ${t('spent')} ${money(summary.spent)}`
+  const showDaily = Boolean(safe) && isCurrent && perDay != null && !over
+  const shortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
+  const staleAge = useFree && fup.stale && !fup.stale.missing ? fup.stale : null
+  const dialLabel = useFree
+    ? `${over ? t('overBy') : t('freeUntilPayday')}: ${money(Math.abs(left))} · ${periodState} · ${t('inAccounts')} ${money(fup.inAccounts)} · ${t('billsDue')} ${money(fup.due)} · ${t('thisPayVsPeriod')} ${money(safe.safe)}`
+    : safe
+    ? `${showDaily ? `${t('safeToSpendToday')}: ${money(perDay)} · ` : ''}${over ? t('overBy') : t('safeToSpend')}: ${money(
+        Math.abs(left)
+      )} · ${periodState} · ${t('income')} ${money(safe.income)} · ${t('billsDue')} ${money(safe.billsDue)} · ${t(
+        'setAside'
+      )} ${money(safe.setAside)} · ${t('spent')} ${money(safe.spent)}`
+    : `${over ? t('overspent') : t('leftToSpend')}: ${money(Math.abs(left))} · ${periodState}${
+        isCurrent && perDay != null && !over ? ` · ${money(perDay)}/${t('perDay')}` : ''
+      } · ${t('income')} ${money(summary.income)} · ${t('spent')} ${money(summary.spent)}`
 
   const activeCats = summary.byCategory.filter((c) => c.spent > 0 || c.monthlyBudget != null)
   const unusedCats = summary.byCategory.filter((c) => !(c.spent > 0 || c.monthlyBudget != null))
   const hasSpend = summary.byCategory.some((c) => c.spent > 0)
+  const incomeRows = (summary.byIncomeCategory || [])
+    .filter((c) => c.received > 0)
+    .map((c) => ({ id: c.id, name: c.name, accent: c.accent, value: c.received }))
+  const hasIncome = incomeRows.length > 0
 
-  return (
-    <div className="screen" {...swipe}>
-      <div className="period-row">
-        <p className="period-label">{periodLabel}</p>
-        <div className="period-nav">
-          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
-            <i className="ti ti-chevron-left" aria-hidden="true"></i>
-          </button>
-          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
-            <i className="ti ti-chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
-
-      <div className="hero">
+  // The pieces of the screen, drawn once and arranged per layout: one
+  // column on the phone, a grid on desktop.
+  const freeAccounts = useFree ? (
+              <div className="card free-accounts">
+                {fup.accounts.map((r) => (
+                  <div className={`free-acct ${r.stale ? 'is-stale' : ''}`} key={r.id}>
+                    <span>
+                      {r.name}
+                      <span className="free-acct-when">
+                        {r.missing
+                          ? t('noBalanceYet')
+                          : r.isCash
+                            ? t('fromYourEntries')
+                            : r.ageDays === 0
+                              ? t('today').toLowerCase()
+                              : r.stale
+                                ? tf(language, 'daysOld', { n: r.ageDays })
+                                : shortDate(r.checkedAt)}
+                      </span>
+                    </span>
+                    <span className="free-acct-value">{r.missing ? '–' : money(r.balance, 2)}</span>
+                  </div>
+                ))}
+                <div className="free-pay">
+                  <div>
+                    <p className="row-title">{t('thisPayVsPeriod')}</p>
+                    <p className="row-sub">
+                      {tf(language, 'payLineSub', { in: money(safe.income), spent: money(safe.spent), due: money(safe.billsDue + safe.setAside) })}
+                    </p>
+                    {fup.saved > 0 && (
+                      <p className="row-sub" style={{ color: 'var(--credit)', marginTop: 2 }}>
+                        {tf(language, 'savedThisPay', { amount: money(fup.saved) })}
+                      </p>
+                    )}
+                  </div>
+                  <span className="free-acct-value" style={{ color: safe.safe < 0 ? 'var(--danger-text)' : 'var(--credit)' }}>
+                    {safe.safe < 0 ? '−' : '+'}
+                    {money(Math.abs(safe.safe))}
+                  </span>
+                </div>
+              </div>
+  ) : null
+  const dialWrap = (
         <div className="dial-wrap" role="img" aria-label={dialLabel}>
           <svg className="dial" viewBox="0 0 296 296" aria-hidden="true" key={selectedMonth}>
             {/* Engine turning: tight concentric rings crossed by radial spokes,
@@ -136,18 +208,88 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
               })
             })()}
           </svg>
-          <div className="dial-center">
-            <p className="engraved">{over ? t('overspent') : t('leftToSpend')}</p>
-            <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
-              {money(Math.abs(left))}
-            </p>
-            <p className="dial-sub">
-              {periodState}
-              {isCurrent && perDay != null && !over ? ` · ${money(perDay)}/${t('perDay')}` : ''}
-            </p>
-          </div>
+          {useFree ? (
+            <div className="dial-center">
+              <p className="engraved">{over ? t('overBy') : t('freeUntilPayday')}</p>
+              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
+                {money(Math.abs(left))}
+              </p>
+              <p className="dial-sub">
+                {staleAge
+                  ? tf(language, 'balanceAgeSub', { name: staleAge.name, n: staleAge.ageDays })
+                  : over
+                    ? `${money(fup.due)} ${t('stillToCome')}`
+                    : perDay != null
+                      ? `${tf(language, 'aboutADay', { amount: money(perDay) })} · ${periodState}`
+                      : periodState}
+              </p>
+            </div>
+          ) : safe ? (
+            <div className="dial-center">
+              <p className="engraved">{over ? t('overBy') : showDaily ? t('safeToSpendToday') : t('safeToSpend')}</p>
+              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
+                {money(showDaily ? perDay : Math.abs(left))}
+              </p>
+              <p className="dial-sub">
+                {showDaily
+                  ? `${money(left)} ${t('untilDate')} ${endLabel} · ${daysRemaining} ${daysWord}`
+                  : over
+                    ? `${money(safe.billsDue + safe.setAside)} ${t('stillToCome')}`
+                    : `${t('untilDate')} ${endLabel} · ${periodState}`}
+              </p>
+            </div>
+          ) : (
+            <div className="dial-center">
+              <p className="engraved">{over ? t('overspent') : t('leftToSpend')}</p>
+              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
+                {money(Math.abs(left))}
+              </p>
+              <p className="dial-sub">
+                {periodState}
+                {isCurrent && perDay != null && !over ? ` · ${money(perDay)}/${t('perDay')}` : ''}
+              </p>
+            </div>
+          )}
         </div>
-
+  )
+  const stats = (
+    <>
+          {useFree ? (
+            <>
+              <div className="stat-grid">
+                {[
+                  ['var(--credit)', t('inAccounts'), fup.inAccounts],
+                  ['var(--ink-3)', t('billsDue'), fup.due]
+                ].map(([color, label, value]) => (
+                  <span className="hero-stat" key={label}>
+                    <span className="hero-stat-label">
+                      <span className="dot" style={{ background: color }} aria-hidden="true" />
+                      {label}
+                    </span>
+                    <span className="hero-stat-value">{money(value, 2)}</span>
+                  </span>
+                ))}
+              </div>
+              {!desktop && freeAccounts}
+            </>
+          ) : safe ? (
+            <div className="stat-grid">
+              {[
+                ['var(--credit)', t('income'), safe.income],
+                ['var(--ink-3)', t('billsDue'), safe.billsDue],
+                ['var(--gold)', t('setAside'), safe.setAside],
+                ['var(--debit)', t('spent'), safe.spent]
+              ].map(([color, label, value]) => (
+                <span className="hero-stat" key={label}>
+                  <span className="hero-stat-label">
+                    <span className="dot" style={{ background: color }} aria-hidden="true" />
+                    {label}
+                  </span>
+                  <span className="hero-stat-value">{money(value)}</span>
+                </span>
+              ))}
+            </div>
+          ) : (
           <div className="hero-stats">
             <span className="hero-stat">
               <span className="dot" style={{ background: 'var(--credit)' }} aria-hidden="true" />
@@ -160,14 +302,88 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
               <span className="hero-stat-value">{money(summary.spent)}</span>
             </span>
           </div>
-      </div>
-
-      {(() => {
+          )}
+    </>
+  )
+  const goalCards = goals.map(({ account: a, p }) => {
+        const r = 26
+        const circ = 2 * Math.PI * r
+        const byLabel = new Date(p.by + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
+        const status = p.reached ? t('goalReached') : p.onTrack ? t('onTrack') : t('behind')
+        const trip = a.goal?.tripSlug && tripsy?.trips?.find((x) => x.slug === a.goal.tripSlug)
+        const synced =
+          trip && tripsy.fetchedAt
+            ? new Date(tripsy.fetchedAt).toLocaleString(localeFor(language), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+            : ''
+        const open = trip && onOpenTrip ? () => onOpenTrip(trip.slug) : undefined
+        return (
+          <div
+            className={`card goal-card ${open ? 'is-link' : ''}`}
+            key={a.id}
+            role={open ? 'button' : 'group'}
+            tabIndex={open ? 0 : undefined}
+            onClick={open}
+            onKeyDown={open ? (e) => (e.key === 'Enter' || e.key === ' ') && open() : undefined}
+            aria-label={`${t('goal')} ${a.name}: ${money(p.current)} / ${money(p.target)} · ${status}`}
+          >
+            <svg viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r={r} fill="none" stroke="var(--rule-soft)" strokeWidth="4" />
+              <circle
+                cx="32"
+                cy="32"
+                r={r}
+                fill="none"
+                stroke="var(--gold)"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={`${circ * p.fraction} ${circ}`}
+                transform="rotate(-90 32 32)"
+              />
+              <text x="32" y="36.5" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="var(--ink)">
+                {Math.round(p.fraction * 100)}%
+              </text>
+            </svg>
+            <div className="goal-body">
+              <div className="goal-head">
+                <span className="engraved">
+                  {t('goal')} · {a.name}
+                </span>
+                <span className={p.onTrack ? 'pill-ok' : 'pill-warn'}>{status}</span>
+              </div>
+              <p className="goal-amt">
+                {p.kind === 'debt' ? (
+                  <>
+                    {money(p.remaining)} <span>{t('leftToPay')}</span>
+                  </>
+                ) : (
+                  <>
+                    {money(p.current)} <span>{t('ofAmount')} {money(p.target)}</span>
+                  </>
+                )}
+              </p>
+              <p className="goal-line">
+                {p.reached
+                  ? `${t('byDate')} ${byLabel}`
+                  : p.hasBill && p.onTrack
+                    ? `${money(p.perPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`
+                    : `${t('needs')} ${money(p.neededPerPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`}
+              </p>
+              {trip && (
+                <p className="goal-src">
+                  <i className="ti ti-plane" aria-hidden="true"></i>
+                  {tf(language, 'tripTargetFrom', { when: synced })}
+                </p>
+              )}
+            </div>
+          </div>
+        )
+      })
+  const subdials = (() => {
         // Complications: the three most-consumed budgets as chronograph subdials.
         const subs = activeCats
           .filter((c) => c.monthlyBudget != null && c.effectiveBudget > 0)
           .sort((a, b) => b.spent / b.effectiveBudget - a.spent / a.effectiveBudget)
-          .slice(0, 3)
+          .slice(0, desktop ? 4 : 3)
         if (!subs.length) return null
         const r = 26
         const circ = 2 * Math.PI * r
@@ -223,17 +439,15 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
             })}
           </div>
         )
-      })()}
-
-      {(() => {
-        // Running cash balance: an anchor plus everything logged since it.
-        const rb = runningBalance(cash, transactions)
-        if (!rb) return null
-        return (
-          <div className="card">
+      })()
+  const accountCards = accounts
+        .map((a) => accountBalance(a, transactions, accounts))
+        .filter(Boolean)
+        .map((rb) => (
+          <div className="card" key={rb.accountId}>
             <div className="row between">
               <span>
-                <span className="engraved" style={{ display: 'block' }}>{t('cashBalance')}</span>
+                <span className="engraved" style={{ display: 'block' }}>{rb.name}</span>
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
                   {money(rb.opening, 2)} + {money(rb.income, 2)} − {money(rb.spent, 2)}
                 </span>
@@ -250,27 +464,10 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
               · {rb.counted} {t('cashCounted')}
             </p>
           </div>
-        )
-      })()}
-
-      <button type="button" className="primary-button" onClick={onAddTransaction}>
-        <i className="ti ti-plus" aria-hidden="true"></i> {t('addTransaction')}
-      </button>
-
-      {(monthTrend.length > 1 || hasSpend) && (
-        <>
-          <button
-            type="button"
-            className="disclosure"
-            aria-expanded={showInsights}
-            onClick={() => setShowInsights((v) => !v)}
-          >
-            <span>{t('insights')}</span>
-            <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
-          </button>
-
-          {showInsights && monthTrend.length > 1 && (
-            <div className="card" role="group" aria-label={t('spendTrend')}>
+        ))
+  const trendCard =
+    monthTrend.length > 1 ? (
+<div className="card" role="group" aria-label={t('spendTrend')}>
               <div className="row between" style={{ marginBottom: 12 }}>
                 <p className="section-title" style={{ margin: 0 }}>
                   {t('spendTrend')}
@@ -324,119 +521,32 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
                 })}
               </div>
             </div>
-          )}
-
-          {showInsights && hasSpend && (
-            <div className="card">
-              {(() => {
-                const withSpend = summary.byCategory.filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent)
-                const total = withSpend.reduce((sum, c) => sum + c.spent, 0)
-                const pct = (c) => Math.round((c.spent / total) * 100)
-                // Watch geometry: the tick bezel hugs the band (3.5px), a
-                // hairline rehaut frames the center, and the total fills
-                // the hole instead of floating in it.
-                const r = 86
-                const circ = 2 * Math.PI * r
-                let cum = 0
-                return (
-                  <>
-                    <p className="section-title" style={{ marginBottom: 4 }}>
-                      {t('categoryBreakdown')}
-                    </p>
-                    <div
-                      className="gauge-wrap"
-                      role="img"
-                      style={{ margin: '4px 0 8px' }}
-                      aria-label={`${t('categoryBreakdown')}: ${money(total)} — ${withSpend.map((c) => `${c.name} ${pct(c)}%`).join(', ')}`}
-                    >
-                      <svg width="210" height="210" viewBox="0 0 210 210" aria-hidden="true">
-                        {Array.from({ length: 60 }, (_, i) => {
-                          const a = (i / 60) * 2 * Math.PI - Math.PI / 2
-                          return (
-                            <line
-                              key={`t${i}`}
-                              x1={105 + Math.cos(a) * 96}
-                              y1={105 + Math.sin(a) * 96}
-                              x2={105 + Math.cos(a) * 101}
-                              y2={105 + Math.sin(a) * 101}
-                              stroke="var(--ink)"
-                              strokeOpacity={i % 5 === 0 ? 0.22 : 0.1}
-                              strokeWidth="1"
-                            />
-                          )
-                        })}
-                        {withSpend.map((c) => {
-                          // Every joint is identical: a constant gap centered on
-                          // each boundary, so the 12 o'clock closure between the
-                          // last and first segments matches all the others.
-                          const GAP = withSpend.length > 1 ? 3 : 0
-                          const arcLen = (c.spent / total) * circ
-                          const drawn = Math.max(1.5, arcLen - GAP)
-                          const offset = -(cum + GAP / 2)
-                          cum += arcLen
-                          return (
-                            <circle
-                              key={c.id}
-                              cx="105"
-                              cy="105"
-                              r={r}
-                              fill="none"
-                              stroke={c.accent}
-                              strokeWidth="13"
-                              strokeDasharray={`${drawn} ${circ - drawn}`}
-                              strokeDashoffset={offset}
-                              transform="rotate(-90 105 105)"
-                            />
-                          )
-                        })}
-                        <circle cx="105" cy="105" r="72" fill="none" stroke="var(--ink)" strokeOpacity="0.08" strokeWidth="1" />
-                        <text
-                          x="105"
-                          y="103"
-                          textAnchor="middle"
-                          fontSize="25"
-                          fontFamily="var(--ui)"
-                          fontWeight="700"
-                          fill="var(--ink)"
-                        >
-                          {money(total)}
-                        </text>
-                        <text
-                          x="105"
-                          y="123"
-                          textAnchor="middle"
-                          fontSize="9"
-                          letterSpacing="2"
-                          fill="var(--ink-3)"
-                        >
-                          {`${withSpend.length} ${withSpend.length === 1 ? t('categorySingular') : t('categoriesPlural')}`.toUpperCase()}
-                        </text>
-                      </svg>
-                    </div>
-                    <div className="stack" style={{ gap: 9, marginTop: 4 }}>
-                      {withSpend.map((c) => (
-                        <div key={c.id} className="row between" style={{ fontSize: 14 }}>
-                          <span className="row gap" style={{ gap: 9 }}>
-                            <span className="dot" style={{ background: c.accent }} />
-                            {c.name}
-                          </span>
-                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                            <span style={{ fontWeight: 600 }}>{money(c.spent)}</span>
-                            <span className="muted" style={{ marginLeft: 9, fontSize: 12, display: 'inline-block', width: 32, textAlign: 'right' }}>
-                              {pct(c)}%
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )
-              })()}
+    ) : null
+  const spendRing = hasSpend ? (
+<div className="card">
+              <BreakdownRing
+                title={t('categoryBreakdown')}
+                rows={summary.byCategory
+                  .filter((c) => c.spent > 0)
+                  .sort((a, b) => b.spent - a.spent)
+                  .map((c) => ({ id: c.id, name: c.name, accent: c.accent, value: c.spent }))}
+                money={money}
+                t={t}
+              />
             </div>
-          )}
-        </>
-      )}
-
+  ) : null
+  const incomeRing = hasIncome ? (
+<div className="card">
+              <BreakdownRing
+                title={t('incomeBreakdown')}
+                rows={incomeRows}
+                money={money}
+                t={t}
+              />
+            </div>
+  ) : null
+  const categoryList = (
+    <>
       <p className="section-title">{t('categories')}</p>
 
       <div className="ledger">
@@ -467,6 +577,181 @@ export default function Dashboard({ onAddTransaction, onSelectCategory }) {
           )}
         </>
       )}
+    </>
+  )
+  const promptCards = (
+    <>
+      <ApplePayCard />
+
+      {isCurrent && dayIndex <= 3 && planState === null && onPlan && (
+        <div className="card plan-prompt">
+          <div className="row gap" style={{ alignItems: 'flex-start' }}>
+            <div className="icon-badge">
+              <i className="ti ti-calendar-dollar" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
+            </div>
+            <div style={{ flex: 1 }}>
+              <p className="row-title" style={{ fontSize: 15 }}>{t('planPromptTitle')}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>{t('planPromptSub')}</p>
+              <div className="row gap" style={{ marginTop: 12 }}>
+                <button type="button" className="mini-button is-gold" onClick={onPlan}>
+                  {t('planIt')}
+                </button>
+                <button
+                  type="button"
+                  className="mini-button"
+                  onClick={async () => setPlanStateLocal(await setPlanState(nowKey, 'dismissed'))}
+                >
+                  {t('notNow')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {fup?.stale && (
+        <BalancePrompt
+          key={fup.stale.id}
+          row={fup.stale}
+          account={accounts.find((a) => a.id === fup.stale.id)}
+          money={(v) => money(v, 2)}
+          shortDate={shortDate}
+          language={language}
+          t={t}
+        />
+      )}
+    </>
+  )
+
+  if (desktop) {
+    // Two columns that fill independently, so a tall one leaves no gap in
+    // the other: the dial, goals and running totals on the left; accounts,
+    // budgets and the trend on the right. Categories run across the bottom.
+    const pane = (title, link, body, extra = '') => (
+      <section className={`card dk-pane-card ${extra}`}>
+        <div className="dk-pane-h">
+          <p>{title}</p>
+          {link}
+        </div>
+        {body}
+      </section>
+    )
+    const rightAccounts = freeAccounts || (accountCards.length > 0 ? accountCards : null)
+    const leftTotals = freeAccounts && accountCards.length > 0 ? accountCards : null
+    return (
+      <div className="screen dk-dash">
+        <PageHead title={t('navDashboard')}>
+          <PeriodNav />
+        </PageHead>
+        {promptCards}
+        <div className="dk-grid">
+          <div className="span-5 dk-col">
+            <section className="card dk-dial-pane">
+              <div className="hero">
+                {dialWrap}
+                {stats}
+              </div>
+            </section>
+            {goalCards.length > 0 && pane(t('dkGoals'), null, goalCards, 'dk-goals')}
+            {leftTotals && pane(t('dkRunningTotals'), null, leftTotals)}
+          </div>
+          <div className="span-7 dk-col">
+            {rightAccounts &&
+              pane(
+                t('accounts'),
+                onNavigate && (
+                  <button type="button" className="dk-link" onClick={() => onNavigate('balances')}>
+                    {t('navBalances')}
+                  </button>
+                ),
+                rightAccounts
+              )}
+            {subdials &&
+              pane(
+                t('dkBudgets'),
+                <button type="button" className="dk-link" onClick={() => categoriesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  {t('dkAllCategories')}
+                </button>,
+                subdials
+              )}
+            {trendCard && (
+              <div className="dk-trend">
+                {trendCard}
+                {(spendRing || incomeRing) && (
+                  <button type="button" className="dk-link dk-insights-toggle" aria-expanded={showInsights} onClick={() => setShowInsights((v) => !v)}>
+                    {t('insights')} <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+                  </button>
+                )}
+              </div>
+            )}
+            {(showInsights || !trendCard) && spendRing}
+            {(showInsights || !trendCard) && incomeRing}
+          </div>
+          <section className="card dk-pane-card dk-categories span-12" ref={categoriesRef}>
+            {categoryList}
+          </section>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="screen" {...swipe}>
+      <div className="period-row">
+        <p className="period-label">{periodLabel}</p>
+        <div className="period-nav">
+          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
+            <i className="ti ti-chevron-left" aria-hidden="true"></i>
+          </button>
+          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
+            <i className="ti ti-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      {promptCards}
+
+      <div className="hero">
+        {dialWrap}
+
+        {stats}
+      </div>
+
+      {goalCards}
+
+      {subdials}
+
+      {/* One figure per tracked account. A single combined balance could never
+          match either bank statement, so each account reconciles on its own. */}
+      {accountCards}
+
+      <button type="button" className="primary-button" onClick={onAddTransaction}>
+        <i className="ti ti-plus" aria-hidden="true"></i> {t('addTransaction')}
+      </button>
+
+      {(monthTrend.length > 1 || hasSpend) && (
+        <>
+          <button
+            type="button"
+            className="disclosure"
+            aria-expanded={showInsights}
+            onClick={() => setShowInsights((v) => !v)}
+          >
+            <span>{t('insights')}</span>
+            <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+          </button>
+
+          {showInsights && trendCard}
+
+          {showInsights && spendRing}
+
+          {/* Where the money came from. Same instrument as the spend ring, so
+              the two read as a pair rather than two different charts. */}
+          {showInsights && incomeRing}
+        </>
+      )}
+
+      {categoryList}
     </div>
   )
 }
@@ -527,6 +812,55 @@ function CategoryRow({ c, money, t, onSelectCategory }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// "What's in {account} now?": shown above the dial when a bank balance is
+// more than a few days old (or was never set). One figure from the bank app
+// re-anchors the account from today.
+function BalancePrompt({ row, account, money, shortDate, language, t }) {
+  const { accounts, transactions, updateAccount } = useApp()
+  const [value, setValue] = useState('')
+  // "1,205.38" used to read as 1.205: the first comma became the point
+  const real = parseAmount(value, language)
+  if (!account) return null
+  const save = () => {
+    if (isNaN(real)) return
+    updateAccount(account.id, { anchor: anchorFromReal(account, real, transactions, accounts) })
+  }
+  return (
+    <div className="card plan-prompt balance-prompt">
+      <div className="row gap" style={{ alignItems: 'flex-start' }}>
+        <div className="icon-badge">
+          <i className="ti ti-building-bank" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
+        </div>
+        <div style={{ flex: 1 }}>
+          <p className="row-title" style={{ fontSize: 15 }}>{tf(language, 'balanceNowTitle', { name: row.name })}</p>
+          <p className="row-sub" style={{ marginTop: 3 }}>
+            {row.missing ? t('balanceFirstSub') : tf(language, 'balanceNowSub', { date: shortDate(row.checkedAt) })}
+          </p>
+        </div>
+      </div>
+      <form
+        className="balance-prompt-field"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <input
+          type="text"
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={row.missing ? '0.00' : money(row.balance)}
+          aria-label={tf(language, 'balanceNowTitle', { name: row.name })}
+        />
+        <button type="submit" className="mini-button is-gold" disabled={isNaN(real)}>
+          {t('save')}
+        </button>
+      </form>
     </div>
   )
 }

@@ -43,6 +43,13 @@
   box-sizing: border-box;
 }
 
+/* Buttons don't inherit the text colour on their own: iOS draws their text
+   in system blue and desktop browsers in black. Any button whose class sets
+   a colour still overrides this. */
+button {
+  color: inherit;
+}
+
 body {
   margin: 0;
   font-family: var(--ui);
@@ -259,6 +266,11 @@ body {
 .secondary-button {
   flex: 1;
   height: 48px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font-size: 14px;
   font-weight: 500;
   background: var(--plate-2);
@@ -271,6 +283,17 @@ body {
 
 .file-button {
   cursor: pointer;
+}
+
+/* A secondary button on its own line (Back, Choose another file) is a full
+   row, the same size as the gold one above it. flex: 1 is for buttons side by
+   side; in a column it squashed the button to the height of its text. */
+.screen > .secondary-button,
+.scan-drop .secondary-button,
+.card > .secondary-button {
+  flex: none;
+  width: 100%;
+  height: 48px;
 }
 
 .mini-button {
@@ -1014,4 +1037,1489 @@ input[type='date'] {
   color: var(--ink-3);
   vertical-align: 1px;
   white-space: nowrap;
+}
+
+/* Safe to spend: the four figures behind the dial's number, 2 × 2 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+  width: 100%;
+}
+
+.stat-grid .hero-stat {
+  justify-content: space-between;
+  border-radius: 14px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.stat-grid .hero-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Savings goal: a ring like the budget subdials, beside the figures */
+.goal-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 18px;
+}
+
+.goal-card svg {
+  width: 74px;
+  height: 74px;
+  flex: 0 0 74px;
+  display: block;
+}
+
+.goal-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-amt {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin: 6px 0 2px;
+}
+
+.goal-amt span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.goal-line {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-ok,
+.pill-warn {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 99px;
+}
+
+.pill-ok {
+  color: var(--credit);
+  background: rgba(169, 201, 164, 0.12);
+}
+
+.pill-warn {
+  color: var(--danger-text);
+  background: rgba(199, 85, 70, 0.14);
+}
+
+/* Subscriptions: a list row that opens to show its actions */
+.list-row.sub-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sub-main {
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sub-main .col-right {
+  align-items: flex-end;
+}
+
+.sub-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 52px;
+}
+
+.pill-muted {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  color: var(--ink-3);
+  background: var(--plate-2);
+}
+
+/* Settings → Reminders: a checkbox row */
+.reminder-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.reminder-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 3px 0 0;
+  accent-color: var(--gold);
+}
+
+/* Payday plan: rows of label + amount field, "Left to plan" pinned below */
+.plan-screen {
+  padding-bottom: 220px;
+}
+
+.plan-card {
+  padding: 4px 18px;
+}
+
+.plan-heading {
+  margin-bottom: -4px;
+}
+
+.plan-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-row + .plan-row {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.plan-label {
+  display: block;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.plan-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.plan-warn {
+  color: var(--danger-text);
+}
+
+.plan-fig {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.plan-input {
+  width: 96px;
+  flex: 0 0 96px;
+  height: 40px;
+  margin: 0;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 0 10px;
+}
+
+.plan-link {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gold-light);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.plan-footer {
+  /* runs to the bottom edge, under the overlay's Cancel button (48px high,
+     16px up, z-index 2), so nothing scrolls into view between the two */
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 18px 16px calc(72px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--bg) 14%);
+  z-index: 1;
+}
+
+.plan-left {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--plate);
+  border: 1px solid var(--rule-gold);
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.plan-left b {
+  font-size: 22px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-left.is-over {
+  border-color: rgba(199, 85, 70, 0.5);
+}
+
+.plan-left.is-over b {
+  color: var(--danger-text);
+}
+
+.plan-prompt {
+  border: 1px solid var(--rule-gold);
+}
+
+.mini-button.is-gold {
+  background: var(--gold);
+  color: var(--gold-text);
+  font-weight: 700;
+}
+
+/* Free until payday: the spending accounts behind the dial's figure, and
+   the old this-pay check as the card's last line. */
+.free-accounts {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 18px 16px;
+  text-align: left;
+}
+
+.free-acct {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.free-acct:first-child {
+  border-top: 0;
+}
+
+.free-acct-when {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 6px;
+}
+
+.free-acct.is-stale .free-acct-when {
+  color: var(--gold);
+}
+
+.free-acct-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.free-pay {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.balance-prompt {
+  border-color: var(--rule-gold);
+}
+
+.balance-prompt-field {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.balance-prompt-field input {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.balance-prompt-field .mini-button {
+  height: 44px;
+}
+
+/* Statement import */
+.scan-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.det-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.import-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(169, 201, 164, 0.08);
+  border: 1px solid rgba(169, 201, 164, 0.25);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.import-check .ti {
+  font-size: 18px;
+  color: var(--credit);
+}
+
+.import-check.is-off {
+  background: rgba(199, 85, 70, 0.08);
+  border-color: rgba(199, 85, 70, 0.35);
+}
+
+.import-check.is-off .ti {
+  color: var(--danger-text);
+}
+
+.import-list {
+  padding: 6px 16px;
+}
+
+.import-day {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-weight: 600;
+  margin: 10px 0 0;
+}
+
+.import-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.import-row + .import-row {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.import-row.is-skipped {
+  opacity: 0.45;
+}
+
+.import-name {
+  font-size: 14px;
+  color: var(--ink);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.import-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--plate-2);
+  color: var(--ink-2);
+  margin-top: 4px;
+}
+
+.import-chip.gold {
+  background: rgba(201, 169, 106, 0.14);
+  color: var(--gold-light);
+}
+
+.import-chip.green {
+  background: rgba(169, 201, 164, 0.12);
+  color: var(--credit);
+}
+
+/* the chip is the picker: a native select laid invisibly over it */
+.import-chip.is-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.import-amt {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.import-amt.is-in {
+  color: var(--credit);
+}
+
+/* Trips from Tripsy */
+.trip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-row + .trip-row {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.trip-fig {
+  font-weight: 700;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 14px;
+}
+
+.trip-fig small {
+  display: block;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.trip-link {
+  text-decoration: none;
+  width: 100%;
+  flex: none;
+}
+
+.goal-card.is-link {
+  cursor: pointer;
+}
+
+.goal-src {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-3);
+  margin: 6px 0 0;
+}
+
+.plan-once {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.plan-once input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+.plan-once.is-on {
+  color: var(--gold-light);
+  font-weight: 700;
+}
+
+/* Apple Pay payments to check */
+.applepay-card {
+  border: 1px solid var(--rule-gold);
+  padding: 14px 16px;
+}
+
+.applepay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.applepay-row + .applepay-row {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.applepay-row > div:first-child {
+  flex: 1;
+}
+
+.applepay-right {
+  text-align: right;
+}
+
+.applepay-right p {
+  margin: 0;
+}
+
+.applepay-x {
+  border: none;
+  background: none;
+  color: var(--ink-3);
+  padding: 6px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.applepay-card .primary-button {
+  margin-top: 10px;
+}
+
+/* numbered setup steps (Settings → Apple Pay) */
+.setup-step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+}
+
+.setup-step + .setup-step {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.setup-num {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 99px;
+  background: rgba(201, 169, 106, 0.16);
+  color: var(--gold-light);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.setup-step p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.setup-step b {
+  color: var(--ink);
+}
+
+.applepay-row .import-chip {
+  white-space: nowrap;
+}
+
+.applepay-right {
+  flex-shrink: 0;
+}
+
+.applepay-right .row-sub {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+/* Account and sync: sign-in screen, sync dot, account facts */
+.cloud-gate { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding-top: calc(24px + env(safe-area-inset-top)); }
+.cloud-gate .screen { display: flex; flex-direction: column; gap: 16px; }
+.cloud-word { font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: 0.22em; text-align: center; margin: 0; color: var(--ink); }
+.cloud-note { display: flex; gap: 12px; align-items: flex-start; padding: 0 6px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.cloud-note .ti { color: var(--gold); font-size: 16px; margin-top: 1px; }
+.cloud-note p { margin: 0; }
+.cloud-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 4px; }
+.cloud-counts > div { background: var(--plate-2); border: 1px solid var(--rule-soft); border-radius: 14px; padding: 10px; text-align: center; }
+.cloud-counts b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.cloud-counts span { font-size: 12px; color: var(--ink-2); }
+.cloud-small { font-size: 12px; line-height: 1.5; color: var(--ink-3); margin: 0; }
+.cloud-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; }
+.cloud-link { background: none; border: none; padding: 12px 0; min-height: 44px; color: var(--gold); font: 500 14px var(--ui); cursor: pointer; }
+.cloud-link.is-quiet { color: var(--ink-2); }
+.cloud-full { width: 100%; margin-top: 8px; }
+.cloud-facts { padding-top: 6px; padding-bottom: 6px; }
+.cloud-fact { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--rule-soft); font-size: 14px; }
+.cloud-fact:first-child { border-top: 0; }
+.cloud-fact span:last-child { color: var(--ink-2); font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.cloud-fact .is-ok { color: var(--credit); }
+.cloud-fact .is-bad { color: var(--danger-text); }
+.sync-dot { margin-left: auto; background: none; border: none; font-family: var(--ui); display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; font-size: 12px; color: var(--ink-3); cursor: pointer; }
+.sync-dot-mark { width: 7px; height: 7px; border-radius: 50%; background: var(--credit); }
+.sync-dot.is-syncing .sync-dot-mark { background: var(--gold); animation: sync-pulse 1.2s ease-in-out infinite; }
+.sync-dot.is-offline .sync-dot-mark, .sync-dot.is-error .sync-dot-mark, .sync-dot.is-locked .sync-dot-mark { background: var(--danger); }
+@keyframes sync-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sync-dot.is-syncing .sync-dot-mark { animation: none; } }
+
+/* ===================================================================
+   Desktop layout, from 1024px wide (useDesktop adds .is-desktop).
+   A fixed sidebar, a 12-column grid capped at 1200px, tables for
+   Activity and Bills, and forms as dialogs over the screen. Narrower
+   windows and every phone keep the layout above, untouched.
+   =================================================================== */
+
+/* Wrappers the desktop dialog lays out side by side; on the phone they
+   don't exist as boxes. */
+.form-pair,
+.form-cell {
+  display: contents;
+}
+
+.app-shell.is-desktop {
+  max-width: none;
+  margin: 0;
+  display: block;
+}
+.is-desktop .app-main {
+  margin-left: 248px;
+  padding: 28px 40px 64px;
+}
+.is-desktop .app-main > * {
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.is-desktop .app-main[data-tab='settings'] > *,
+.is-desktop .app-main[data-tab='subscriptions'] > *,
+.is-desktop .app-main[data-tab='scan'] > * {
+  max-width: 760px;
+}
+.is-desktop .app-main > .dk-layer {
+  max-width: none;
+}
+.is-desktop .screen {
+  gap: 20px;
+}
+
+/* Desktop scrollbars: thin and dark. The phone shows none. */
+html:has(.is-desktop)::-webkit-scrollbar { width: 10px; }
+html:has(.is-desktop)::-webkit-scrollbar-track { background: var(--bg); }
+html:has(.is-desktop)::-webkit-scrollbar-thumb { background: rgba(237, 235, 228, 0.2); border-radius: 999px; border: 2px solid var(--bg); }
+html:has(.is-desktop)::-webkit-scrollbar-thumb:hover { background: rgba(237, 235, 228, 0.32); }
+@supports (-moz-appearance: none) {
+  html:has(.is-desktop) { scrollbar-width: thin; scrollbar-color: rgba(237, 235, 228, 0.24) var(--bg); }
+}
+html.dk-locked {
+  overflow: hidden;
+}
+
+/* --- sidebar --- */
+.dk-side {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 248px;
+  z-index: 10;
+  background: var(--plate);
+  border-right: 1px solid var(--rule-soft);
+  padding: 26px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.dk-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 4px 16px 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.dk-brand .wordmark {
+  font-size: 20px;
+}
+.dk-brand .sync-dot {
+  margin-left: 0;
+}
+.dk-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.dk-side .drawer-item {
+  min-height: 44px;
+  font-size: 15px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.dk-side .drawer-item i {
+  font-size: 19px;
+}
+.dk-side .drawer-item:hover {
+  background: var(--plate-2);
+  color: var(--ink);
+}
+.dk-side .drawer-item-active:hover {
+  background: rgba(201, 169, 106, 0.16);
+  color: var(--gold);
+}
+.dk-add {
+  height: 48px;
+  margin-top: 12px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+/* --- page header --- */
+.dk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+}
+.is-desktop .app-main > .dk-top {
+  margin-bottom: 20px;
+}
+.dk-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.dk-period {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dk-period span {
+  min-width: 150px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.is-desktop .period-row {
+  display: none;
+}
+.dk-inline-btn {
+  flex: none;
+  width: auto;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
+}
+
+/* hover states, desktop only (a phone has no hover) */
+.is-desktop .mini-button,
+.is-desktop .secondary-button,
+.is-desktop .chip {
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.is-desktop .mini-button:hover,
+.is-desktop .secondary-button:hover,
+.dk-layer .mini-button:hover,
+.dk-layer .secondary-button:hover {
+  background: var(--plate-hover);
+  border-color: rgba(237, 235, 228, 0.16);
+}
+.is-desktop .chip:hover {
+  background: var(--plate-hover);
+  border-color: rgba(237, 235, 228, 0.2);
+}
+.is-desktop .chip-active:hover {
+  background: rgba(201, 169, 106, 0.18);
+  border-color: var(--gold);
+}
+.dk-link {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  min-height: 32px;
+  font-family: var(--ui);
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dk-link:hover {
+  color: var(--gold-light);
+}
+
+/* --- dashboard grid --- */
+.dk-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.dk-grid .span-5 { grid-column: span 5; }
+.dk-grid .span-6 { grid-column: span 6; }
+.dk-grid .span-7 { grid-column: span 7; }
+.dk-grid .span-12 { grid-column: span 12; }
+.dk-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.dk-dial-pane {
+  padding: 22px;
+}
+.dk-dial-pane .stat-grid {
+  margin-top: 18px;
+}
+.dk-pane-card {
+  padding: 20px 22px;
+  min-width: 0;
+}
+.dk-pane-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: -6px 0 8px;
+}
+.dk-pane-h p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+/* inside a pane, cards lose their own frame */
+.dk-pane-card > .card,
+.dk-pane-card .free-accounts {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}
+.dk-pane-card > .card + .card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.dk-pane-card .free-accounts + .card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 6px;
+}
+.dk-pane-card .free-acct {
+  font-size: 14px;
+  padding: 11px 0;
+}
+.dk-pane-card .subdials {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.dk-pane-card .subdial {
+  max-width: none;
+  background: var(--plate-2);
+  box-shadow: none;
+  padding: 14px 8px;
+  transition: background-color 0.15s ease;
+}
+.dk-pane-card .subdial:hover {
+  background: var(--plate-hover);
+}
+.dk-goals .goal-card {
+  padding: 12px 0;
+}
+.dk-goals .goal-card + .goal-card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 2px;
+}
+.dk-goals .goal-card svg {
+  width: 58px;
+  height: 58px;
+  flex-basis: 58px;
+}
+.dk-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dk-insights-toggle {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dk-categories > .section-title {
+  margin-top: 0;
+}
+.dk-categories .ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.dk-categories .disclosure {
+  margin-top: 12px;
+}
+
+/* --- totals tiles (Bills, Balances) --- */
+.dk-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.dk-tile {
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  box-shadow: inset 0 1px 0 var(--plate-inset);
+  border-radius: 16px;
+  padding: 14px 18px;
+  min-width: 0;
+}
+.dk-tile .l {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.dk-tile .v {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dk-tile-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dk-tile-split > div {
+  min-width: 0;
+}
+
+/* --- tables (Activity, Bills) --- */
+.dk-pane {
+  background: var(--plate);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--plate-inset);
+  padding: 20px 22px;
+  min-width: 0;
+}
+.dk-pane-table {
+  padding: 16px 8px 6px;
+}
+.dk-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  table-layout: fixed;
+}
+.dk-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.dk-table td {
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dk-table .r {
+  text-align: right;
+}
+.dk-table .c-date { width: 130px; }
+.dk-table .c-cat { width: 220px; }
+.dk-table .c-acct { width: 170px; }
+.dk-table .c-amt { width: 130px; }
+.dk-table .c-act { width: 112px; }
+.dk-table .c-bdate { width: 170px; }
+.dk-table .c-status { width: 130px; }
+.dk-table .c-bact { width: 170px; }
+.dk-row {
+  cursor: pointer;
+}
+.dk-row td {
+  transition: background-color 0.12s ease;
+}
+.dk-row:hover td {
+  background: var(--plate-2);
+}
+/* The gold edge on the hovered row is from the approved desktop mock: it
+   marks a square table row, not a rounded card, so it stays. */
+.dk-row:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+.dk-table .dim {
+  color: var(--ink-2);
+}
+.dk-table .small {
+  font-size: 12px;
+}
+.dk-table .nowrap,
+.dk-note {
+  white-space: nowrap;
+}
+.dk-amt {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dk-cat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dk-cat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ic {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  font-size: 15px;
+}
+.dk-ic.is-lg {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 19px;
+}
+.dk-row-actions,
+.dk-row-btns {
+  display: inline-flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.dk-row-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.dk-row:hover .dk-row-actions,
+.dk-row:focus-within .dk-row-actions {
+  opacity: 1;
+}
+.dk-row-actions .mini-button,
+.dk-row-btns .mini-button {
+  height: 34px;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+}
+.dk-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.dk-tag.is-paid {
+  border-color: rgba(169, 201, 164, 0.4);
+  color: var(--credit);
+}
+.dk-tag.is-over {
+  border-color: rgba(219, 114, 100, 0.45);
+  color: var(--danger-text);
+}
+.dk-actions-end {
+  display: flex;
+  justify-content: flex-end;
+}
+.dk-wide-btn {
+  width: 220px;
+  height: 46px;
+  font-size: 12px;
+}
+
+/* --- activity toolbar --- */
+.dk-activity {
+  gap: 16px;
+}
+.dk-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.dk-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.dk-search i {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.dk-search input {
+  margin: 0;
+  padding-left: 40px;
+}
+.dk-toolbar .segmented {
+  width: 260px;
+  flex: none;
+  margin: 0;
+}
+.dk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dk-chips .chip {
+  flex: none;
+}
+.dk-sumbar {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.dk-sumbar b {
+  margin-left: 6px;
+  font-size: 15px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.dk-clear {
+  margin-left: auto;
+  border: none;
+  background: none;
+  min-height: 32px;
+  font-family: var(--ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold-light);
+  cursor: pointer;
+}
+
+/* --- balances --- */
+.dk-bal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.dk-bal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dk-bal-head .row-title {
+  font-size: 15px;
+}
+.dk-bal-val {
+  margin: 14px 0 4px;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dk-spark {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-top: 10px;
+}
+.dk-bal-controls > .row .mini-button:last-child {
+  margin-left: auto;
+}
+
+/* --- dialog --- */
+.dk-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+.dk-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 6, 8, 0.66);
+  backdrop-filter: blur(2px);
+  animation: dk-fade 0.16s ease-out;
+}
+.dk-dialog {
+  position: relative;
+  width: 560px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--plate);
+  border: 1px solid var(--rule-soft);
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  padding: 22px 24px 20px;
+  animation: dk-rise 0.18s ease-out;
+}
+.dk-dialog.is-wide {
+  width: 720px;
+}
+@keyframes dk-fade {
+  from { opacity: 0; }
+}
+@keyframes dk-rise {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-scrim,
+  .dk-dialog { animation: none; }
+}
+.dk-dialog-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 1;
+}
+.dk-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.dk-hint kbd {
+  font-family: var(--ui);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 5px;
+  color: var(--ink-2);
+}
+.dk-x {
+  background: none;
+  border-color: transparent;
+}
+.dk-dialog-title {
+  margin: 4px 0 14px;
+}
+/* the screen-sized forms, flattened into the dialog */
+.dk-dialog > .screen {
+  gap: 14px;
+}
+.dk-dialog > .screen > .row.between:first-child {
+  min-height: 36px;
+  padding-right: 150px;
+}
+.dk-dialog .card {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+.dk-dialog .amount-input {
+  font-size: 30px;
+  height: 60px;
+}
+.dk-dialog .category-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.dk-dialog .category-grid .category-chip {
+  min-height: 40px;
+  font-size: 13px;
+}
+.tx-form.is-dialog .form-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.tx-form.is-dialog .form-cell {
+  display: block;
+  min-width: 0;
+}
+.dialog-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-soft);
+}
+.dialog-btns {
+  display: flex;
+  gap: 10px;
+}
+.dialog-btns .secondary-button {
+  flex: none;
+  width: 120px;
+  height: 46px;
+  min-height: 46px;
+}
+.dialog-btns .primary-button {
+  width: 170px;
+  height: 46px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+.dialog-danger,
+.dialog-quiet {
+  background: none;
+  border-color: transparent;
+  padding: 0 6px;
+}
+.dialog-danger {
+  color: var(--danger-text);
+}
+.dialog-quiet {
+  color: var(--ink-2);
+}
+
+/* Dashboard prompts on desktop: the question on the left, its field or
+   buttons on the right, instead of a field stretched across 1,100px. */
+.is-desktop .balance-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.is-desktop .balance-prompt > .row {
+  flex: 1;
+  min-width: 0;
+}
+.is-desktop .balance-prompt-field {
+  width: 380px;
+  flex: none;
+  margin-top: 0;
+}
+.dk-dash > .card,
+.dk-dash > .apple-pay-card {
+  margin: 0;
+}
+.dk-table td:last-child {
+  text-overflow: clip;
+}
+/* cards side by side are the same height, actions along the bottom */
+.dk-bal-grid {
+  align-items: stretch;
+}
+.dk-bal-card {
+  display: flex;
+  flex-direction: column;
+}
+.dk-bal-controls {
+  margin-top: auto;
+  padding-top: 16px;
+}
+/* the pay plan's total and Save stay at the bottom of the dialog */
+.dk-dialog .plan-footer {
+  position: sticky;
+  bottom: -20px;
+  max-width: none;
+  margin: 0 -24px -20px;
+  padding: 16px 24px 20px;
+  background: linear-gradient(transparent, var(--plate) 16%);
+}
+.dk-dialog .screen {
+  padding-bottom: 0;
+}
+/* a narrow desktop window: the Account column goes (it's in the edit
+   dialog) so the note keeps some room, and the page margins tighten */
+@media (max-width: 1179px) {
+  .is-desktop .app-main {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .dk-table .c-acct {
+    display: none;
+  }
+  .dk-table .c-date { width: 112px; }
+  .dk-table .c-cat { width: 190px; }
+  .dk-table .c-amt { width: 112px; }
+  .dk-table td,
+  .dk-table th {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .dk-table .c-bdate { width: 150px; }
+  .dk-table .c-status { width: 110px; }
+  .dk-table .c-bact { width: 160px; }
+}
+.dk-dial-pane .dial-wrap {
+  width: 100%;
+  max-width: 296px;
+  height: auto;
+  aspect-ratio: 1;
+}
+@media (max-width: 1179px) {
+  .dk-grid .span-5,
+  .dk-grid .span-7 {
+    grid-column: span 6;
+  }
+  .dk-dial-pane .stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .dk-pane-card .subdials {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

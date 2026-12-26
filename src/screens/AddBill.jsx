@@ -1,34 +1,53 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
+import { parseAmount } from '../i18n.js'
 
 export default function AddBill({ prefill, editingId, onDone }) {
-  const { categories, currency, addBill, updateBill, t } = useApp()
+  const { categories, currency, language, addBill, updateBill, t } = useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const [name, setName] = useState(prefill?.name || '')
   const [amount, setAmount] = useState(prefill?.amount != null ? String(prefill.amount) : '')
   const [dueDay, setDueDay] = useState(String(prefill?.dueDay ?? 1))
   // An edited bill keeps its own category even if that category has since been
   // archived, so opening the form does not silently move it.
-  const [categoryId, setCategoryId] = useState(prefill?.categoryId || expenseCategories[0]?.id || '')
+  const [categoryId, setCategoryId] = useState(prefill?.categoryId || '')
   const [error, setError] = useState('')
   const clear = () => setError('')
   const current = categories.find((c) => c.id === categoryId)
   const pickableCategories =
     current && !expenseCategories.some((c) => c.id === current.id) ? [...expenseCategories, current] : expenseCategories
 
+  // Enter pressed twice, or a double tap, saves once.
+  const busy = useRef(false)
   async function handleSave() {
-    const value = parseFloat(amount)
+    if (busy.current) return
+    busy.current = true
+    try {
+      await save()
+    } finally {
+      busy.current = false
+    }
+  }
+
+  async function save() {
+    const value = parseAmount(amount, language)
     const day = parseInt(dueDay, 10)
     if (!name.trim()) {
       setError(t('billName'))
       return
     }
-    if (!amount || isNaN(value) || value <= 0) {
+    if (!(value > 0)) {
       setError(t('enterValidAmount'))
       return
     }
     if (!day || day < 1 || day > 31) {
       setError(t('dueDayOfMonth'))
+      return
+    }
+    // No category is picked for you: a quick save used to file every new
+    // bill under whichever category came first (Rent).
+    if (!categoryId) {
+      setError(t('chooseCategory'))
       return
     }
     if (editingId) {
@@ -40,7 +59,15 @@ export default function AddBill({ prefill, editingId, onDone }) {
   }
 
   return (
-    <div className="screen">
+    // A form, so Enter (or Go on the phone keyboard) saves.
+    <form
+      className="screen"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        handleSave()
+      }}
+    >
       <p className="section-title">{editingId ? t('editBill') : t('addBill')}</p>
 
       {/* Setting the instrument: what it is called, and the figure. */}
@@ -62,7 +89,8 @@ export default function AddBill({ prefill, editingId, onDone }) {
         </label>
         <input
           className="amount-input"
-          type="number"
+          type="text"
+          autoComplete="off"
           inputMode="decimal"
           placeholder="0.00"
           value={amount}
@@ -116,9 +144,9 @@ export default function AddBill({ prefill, editingId, onDone }) {
         </p>
       )}
 
-      <button type="button" className="primary-button" onClick={handleSave}>
+      <button type="submit" className="primary-button">
         {editingId ? t('saveChanges') : t('saveBill')}
       </button>
-    </div>
+    </form>
   )
 }

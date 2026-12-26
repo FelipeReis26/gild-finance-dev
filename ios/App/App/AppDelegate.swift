@@ -42,3 +42,117 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return config
     }
 }
+
+// MARK: - PDF text (Avant statements)
+//
+// Reads a PDF's text with iOS's own PDFKit and hands it back line by line
+// with positions, so the web side (src/pdfText.js) rebuilds rows the same way
+// it does from pdf.js. Done natively because pdf.js needs newer JavaScript
+// than the iOS 26 web view has. Nothing leaves the phone.
+import PDFKit
+
+@objc(PdfTextPlugin)
+public class PdfTextPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "PdfTextPlugin"
+    public let jsName = "PdfText"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "extract", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func extract(_ call: CAPPluginCall) {
+        guard let base64 = call.getString("data"), let data = Data(base64Encoded: base64) else {
+            call.reject("No PDF data")
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let doc = PDFDocument(data: data) else {
+                call.reject("This file isn't a PDF Gild can open")
+                return
+            }
+            var pages: [[[String: Any]]] = []
+            for index in 0..<doc.pageCount {
+                guard let page = doc.page(at: index) else { continue }
+                var items: [[String: Any]] = []
+                if let selection = page.selection(for: page.bounds(for: .mediaBox)) {
+                    for line in selection.selectionsByLine() {
+                        let text = line.string ?? ""
+                        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                        let box = line.bounds(for: page)
+                        items.append(["str": text, "x": box.minX, "y": box.minY, "w": box.width])
+                    }
+                }
+                pages.append(items)
+            }
+            call.resolve(["pages": pages])
+        }
+    }
+}
+
+// The app's web view controller, so the PdfText plugin above gets registered.
+class MainViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(PdfTextPlugin())
+    }
+}
+
+// MARK: - Apple Pay → GILD (Shortcuts)
+//
+// A Shortcuts action, "Log Apple Pay in GILD", meant for a personal
+// automation on the Wallet "Transaction" trigger. It doesn't log anything by
+// itself: it appends the payment to an inbox file in the app's own Library
+// folder, and GILD shows it as a payment to check next time it opens (see
+// src/applePay.js). Nothing leaves the phone.
+import AppIntents
+
+@available(iOS 16.0, *)
+struct LogApplePayIntent: AppIntent {
+    static var title: LocalizedStringResource = "Log Apple Pay in GILD"
+    static var description = IntentDescription("Adds an Apple Pay payment to GILD for you to check.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Amount") var amount: String
+    @Parameter(title: "Merchant") var merchant: String
+    @Parameter(title: "Card", default: "") var card: String
+
+    // Shows the three fields in the action itself, so each can be set to the
+    // Wallet trigger's Shortcut Input (Amount, Merchant, Card or Pass).
+    static var parameterSummary: some ParameterSummary {
+        Summary("Log \(\.$amount) at \(\.$merchant) on \(\.$card)")
+    }
+
+    func perform() async throws -> some IntentResult {
+        try ApplePayInbox.append(amount: amount, merchant: merchant, card: card)
+        return .result()
+    }
+}
+
+@available(iOS 16.0, *)
+struct GildShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: LogApplePayIntent(), phrases: ["Log Apple Pay in \(.applicationName)"], shortTitle: "Log Apple Pay", systemImageName: "creditcard")
+    }
+}
+
+enum ApplePayInbox {
+    static let fileName = "gild-applepay-inbox.json"
+
+    static func append(amount: String, merchant: String, card: String) throws {
+        let dir = try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let url = dir.appendingPathComponent(fileName)
+        var items: [[String: String]] = []
+        if let data = try? Data(contentsOf: url), let existing = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] {
+            items = existing
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        items.append([
+            "id": UUID().uuidString,
+            "at": iso.string(from: Date()),
+            "amount": amount,
+            "merchant": merchant,
+            "card": card
+        ])
+        let out = try JSONSerialization.data(withJSONObject: items)
+        try out.write(to: url, options: .atomic)
+    }
+}

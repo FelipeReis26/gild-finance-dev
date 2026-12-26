@@ -24,7 +24,15 @@ const KEYS = {
   onboarded: 'ft_onboarded',
   merchantMap: 'ft_merchant_map',
   cash: 'ft_cash',
+  accounts: 'ft_accounts',
   a2hsDismissed: 'ft_a2hs_dismissed',
+  hiddenSubscriptions: 'ft_hidden_subscriptions',
+  reminders: 'ft_reminders',
+  plans: 'ft_plans',
+  tripsy: 'ft_tripsy',
+  periodLimits: 'ft_period_limits',
+  applePay: 'ft_applepay',
+  applePaySettings: 'ft_applepay_settings',
   schemaVersion: 'ft_schema_version'
 }
 
@@ -171,6 +179,12 @@ export function todayLocalDate() {
 // before that same day next month. Everything below works in pure
 // UTC-constructed dates so it's immune to the local timezone pitfalls
 // that caused an earlier bug — never mixed with local Date getters.
+// Newest first. Dates are ISO strings, which sort correctly as text, so
+// there's no need to build two Date objects per comparison.
+function byDateDesc(a, b) {
+  return a < b ? 1 : a > b ? -1 : 0
+}
+
 function utcDate(y, m, d) {
   return new Date(Date.UTC(y, m - 1, d))
 }
@@ -245,26 +259,47 @@ function actualPayDate(y, m, rule) {
 // nearest working day before if that lands on a weekend — and ends
 // the day before the next period starts. With payDay=1 this is
 // exactly a plain calendar month.
-export function periodBounds(periodKey, payDay) {
-  const [y, m] = periodKey.split('-').map(Number)
-  const start = actualPayDate(y, m, payDay)
-  const nextKey = shiftMonthPrefix(periodKey, 1)
-  const [ny, nm] = nextKey.split('-').map(Number)
-  const nextStart = actualPayDate(ny, nm, payDay)
-  const end = new Date(nextStart.getTime() - 86400000)
-  return { start, end }
+// Period bounds are asked for thousands of times per screen (every row
+// of every summary), so each period's bounds are worked out once and kept
+// as timestamps plus ISO dates. A payday rule never changes a past
+// period's dates, so nothing here goes stale.
+const boundsCache = new Map()
+function cachedBounds(periodKey, payDay) {
+  const key = `${periodKey}|${typeof payDay === 'object' ? JSON.stringify(payDay) : payDay}`
+  let b = boundsCache.get(key)
+  if (!b) {
+    const [y, m] = periodKey.split('-').map(Number)
+    const start = actualPayDate(y, m, payDay)
+    const [ny, nm] = shiftMonthPrefix(periodKey, 1).split('-').map(Number)
+    const end = new Date(actualPayDate(ny, nm, payDay).getTime() - 86400000)
+    b = { startMs: start.getTime(), endMs: end.getTime(), startIso: start.toISOString().slice(0, 10), endIso: end.toISOString().slice(0, 10) }
+    if (boundsCache.size > 2000) boundsCache.clear()
+    boundsCache.set(key, b)
+  }
+  return b
 }
 
+export function periodBounds(periodKey, payDay) {
+  const b = cachedBounds(periodKey, payDay)
+  return { start: new Date(b.startMs), end: new Date(b.endMs) }
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 export function inPeriod(dateStr, periodKey, payDay) {
+  // A row with no usable date belongs to no period. Before this, one such row
+  // (from an import file) threw here and the whole app sat on "Loading".
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return false
+  const b = cachedBounds(periodKey, payDay)
+  // Plain YYYY-MM-DD dates sort as strings, which is far cheaper than dates.
+  if (ISO_DAY.test(dateStr)) return dateStr >= b.startIso && dateStr <= b.endIso
   const [y, m, d] = dateStr.split('-').map(Number)
   const target = utcDate(y, m, d).getTime()
-  const { start, end } = periodBounds(periodKey, payDay)
-  return target >= start.getTime() && target <= end.getTime()
+  return target >= b.startMs && target <= b.endMs
 }
 
-// Which period key today falls inside, given a payday.
-export function currentPeriodKey(payDay) {
-  const [y, m, d] = todayLocal().split('-').map(Number)
+// Which period key today (or the given local date) falls inside, given a payday.
+export function currentPeriodKey(payDay, today = todayLocal()) {
+  const [y, m, d] = today.split('-').map(Number)
   const thisMonthKey = `${y}-${String(m).padStart(2, '0')}`
   const todayTs = utcDate(y, m, d).getTime()
   const thisPayDate = actualPayDate(y, m, payDay)
@@ -412,8 +447,11 @@ export async function isFirstRun() {
   // The schema-version flag gets set by the money migration on every
   // load, including a genuinely fresh install with nothing to convert,
   // so it doesn't count as evidence of prior real use.
+  // The language is saved the moment it's picked on onboarding's first
+  // step, so it isn't evidence either: counting it skipped the rest of
+  // onboarding after a reload.
   const anyExisting = Object.values(KEYS)
-    .filter((k) => k !== KEYS.schemaVersion)
+    .filter((k) => k !== KEYS.schemaVersion && k !== KEYS.language)
     .some((k) => localStorage.getItem(k) !== null)
   if (anyExisting) return false
   return true
@@ -436,6 +474,253 @@ export async function dismissA2HS() {
 // since. Reconciling re-anchors it to the real figure, so drift is
 // correctable rather than permanent: the app can only be as right as what
 // has been logged, and the anchor is how you tell it the truth again.
+
+// --- Accounts ---------------------------------------------------------
+// A cash figure only means something against ONE real account. Felipe banks
+// through two (a current account and Revolut), so a single combined
+// balance could never tie out to either statement — it summed both plus
+// anything untagged.
+//
+// Each account therefore carries its own anchor: a figure he knows was true on
+// a date, and a running total from the transactions belonging to that account
+// alone.
+//
+// Note what does NOT apply here: the exclude-from-totals / transfer rule.
+// That exists so moving money between his own accounts does not read as
+// spending on the budget dashboard. But a top-up genuinely left the current account and
+// genuinely arrived in Revolut, so for cash it must count on both sides.
+
+const DEFAULT_ACCOUNTS = [
+  { id: 'main', name: 'Current account', primary: true },
+  { id: 'revolut', name: 'Revolut' },
+  // Revolut's Flexible Cash Funds vault. Money swept into it has left the
+  // Revolut current account but is still his, so it gets its own figure.
+  { id: 'revolut-savings', name: 'Revolut Savings' }
+]
+
+function loadAccountsRaw() {
+  const raw = load(KEYS.accounts, null)
+  if (raw && raw.length) return raw
+  const seeded = DEFAULT_ACCOUNTS.map((a) => ({ ...a, anchor: null }))
+  save(KEYS.accounts, seeded)
+  return seeded
+}
+
+const toDisplayAccount = (a) => ({
+  ...a,
+  anchor: a.anchor ? { ...a.anchor, openingValue: fromCents(a.anchor.openingValue || 0) } : null
+})
+
+export async function getAccounts() {
+  return loadAccountsRaw().map(toDisplayAccount)
+}
+
+export function primaryAccountId(accounts) {
+  const list = accounts || []
+  return (list.find((a) => a.primary) || list[0])?.id || 'main'
+}
+
+// Which account a transaction belongs to. Rows written before accounts
+// existed have no accountId and are treated as the primary account, which is
+// where his salary lands and most things leave from.
+export function accountOf(tx, accounts) {
+  const list = accounts || []
+  // An account that has since been deleted hands its rows to the primary
+  // account rather than leaving them attributed to something that no longer
+  // exists — which would make them vanish from every balance.
+  if (tx?.accountId && list.some((a) => a.id === tx.accountId)) return tx.accountId
+  return primaryAccountId(list)
+}
+
+export async function addAccount({ name }) {
+  const accounts = loadAccountsRaw()
+  const record = { id: id(), name: (name || '').trim() || 'Account', anchor: null }
+  accounts.push(record)
+  save(KEYS.accounts, accounts)
+  return toDisplayAccount(record)
+}
+
+export async function updateAccount(accountId, updates) {
+  const accounts = loadAccountsRaw()
+  const acct = accounts.find((a) => a.id === accountId)
+  if (!acct) return null
+  const next = { ...updates }
+  if ('anchor' in next) {
+    next.anchor = next.anchor
+      ? {
+          enabled: Boolean(next.anchor.enabled),
+          openingValue: toCents(next.anchor.openingValue || 0),
+          openingDate: next.anchor.openingDate || todayLocal(),
+          // the day the figure was last checked against the bank (or counted)
+          ...(next.anchor.checkedAt ? { checkedAt: next.anchor.checkedAt } : {})
+        }
+      : null
+  }
+  Object.assign(acct, next)
+  save(KEYS.accounts, accounts)
+  return toDisplayAccount(acct)
+}
+
+export async function deleteAccount(accountId) {
+  const accounts = loadAccountsRaw()
+  if (accounts.length <= 1) return null          // never leave zero accounts
+  const remaining = accounts.filter((a) => a.id !== accountId)
+  if (!remaining.some((a) => a.primary)) remaining[0].primary = true
+  save(KEYS.accounts, remaining)
+  return remaining.map(toDisplayAccount)
+}
+
+// How one row moves ONE account's money, in cents: positive in, negative out,
+// zero if the row does not touch it.
+//
+// A row lives on accountOf(t). A move between two of his own accounts also
+// names the other end in counterAccountId, so a single row keeps both right:
+// an expense here is money arriving there; an income here is money that left
+// there. That is what lets "Revolut**551 top-up" debit the current account and credit
+// Revolut without a second row that could be double-counted.
+function movementFor(t, id, accounts) {
+  const amt = toCents(t.amount)
+  if (accountOf(t, accounts) === id) return t.type === 'income' ? amt : -amt
+  if (t.counterAccountId === id) return t.type === 'income' ? -amt : amt
+  return 0
+}
+
+// The running figure for ONE account: its anchor, plus everything that moved
+// in or out of that account since.
+export function accountBalance(account, transactions, accounts) {
+  const anchor = account?.anchor
+  if (!anchor?.enabled) return null
+  const id = account.id
+  const since = (transactions || []).filter((t) => t.date >= anchor.openingDate)
+  let inCents = 0
+  let outCents = 0
+  let counted = 0
+  for (const t of since) {
+    const m = movementFor(t, id, accounts)
+    if (!m && accountOf(t, accounts) !== id) continue
+    if (m > 0) inCents += m
+    else outCents -= m
+    counted++
+  }
+  const openingCents = toCents(anchor.openingValue)
+  return {
+    accountId: id,
+    name: account.name,
+    balance: fromCents(openingCents + inCents - outCents),
+    opening: fromCents(openingCents),
+    income: fromCents(inCents),
+    spent: fromCents(outCents),
+    since: anchor.openingDate,
+    counted
+  }
+}
+
+// The anchor to store when reconciling against what the bank says right now.
+//
+// An anchor means "the balance at the START of openingDate" — everything dated
+// that day or later is counted on top of it. A bank figure read today already
+// includes today's movements, so storing it as-is dated today would count
+// those twice and the account could never read "matches". Backing today's own
+// movements out of it makes the running figure land exactly on what the bank
+// says, and still counts anything logged later in the day.
+export function anchorFromReal(account, realValue, transactions, accounts, date = todayLocal()) {
+  const id = account.id
+  let todayNetCents = 0
+  for (const t of transactions || []) {
+    if (t.date === date) todayNetCents += movementFor(t, id, accounts)
+  }
+  return {
+    enabled: true,
+    openingValue: fromCents(toCents(realValue) - todayNetCents),
+    openingDate: date,
+    checkedAt: date
+  }
+}
+
+// The anchor a statement's closing balance gives: the figure at the end of
+// its last day, so the running count starts the day after.
+export function anchorFromStatement(endBalance) {
+  return { enabled: true, openingValue: endBalance.balance, openingDate: addDays(endBalance.date, 1), checkedAt: endBalance.date }
+}
+
+// The day an account's balance was last known for sure.
+export const anchorCheckedAt = (anchor) => (anchor?.enabled ? anchor.checkedAt || anchor.openingDate : null)
+
+// What an account is for, as far as "free until payday" goes: 'spending'
+// (the current account, Revolut, cash), 'savings' (a pot) or 'card' (a credit
+// card: money owed, never money he has). Set by hand in Settings; otherwise
+// worked out from a bill that moves money into it and tracks a balance — a
+// debt balance makes it a card, a savings balance makes it a pot.
+export function accountRole(account, bills, balances) {
+  if (account?.role) return account.role
+  for (const b of bills || []) {
+    if (b.counterAccountId !== account?.id || !b.balanceAccountId) continue
+    const bal = (balances || []).find((x) => x.id === b.balanceAccountId)
+    if (bal?.type === 'debt') return 'card'
+    if (bal?.type === 'savings') return 'savings'
+  }
+  return 'spending'
+}
+
+const STALE_DAYS = 3
+
+// Free until payday: the money actually in his spending accounts and cash,
+// less the bills still due this period, less the transfers still to make out
+// of them (into a savings pot, onto the card). Unlike safeToSpend it counts
+// money left over from before payday and doesn't care where this pay went;
+// that answer stays in safeToSpend. free is null when no spending account has
+// a balance yet; stale then names the one to ask about.
+export function freeUntilPayday({ accounts, transactions, bills, balances, categories, periodKey, today = todayLocal() }) {
+  const role = (a) => accountRole(a, bills, balances)
+  const spending = (accounts || []).filter((a) => role(a) === 'spending')
+  const age = (iso) => Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(iso + 'T00:00:00Z')) / 86400000)
+  const rows = spending.map((a) => {
+    const rb = accountBalance(a, transactions, accounts)
+    const checkedAt = anchorCheckedAt(a.anchor)
+    const isCash = a.id === 'cash'
+    const ageDays = checkedAt ? Math.max(0, age(checkedAt)) : null
+    return {
+      id: a.id,
+      name: a.name,
+      balance: rb ? rb.balance : null,
+      checkedAt,
+      ageDays,
+      isCash,
+      missing: !rb,
+      // cash is counted from what he logs; banks get asked about
+      stale: !isCash && (!rb || ageDays > STALE_DAYS)
+    }
+  })
+  const known = rows.filter((r) => !r.missing)
+  const stale = rows.filter((r) => r.stale).sort((a, b) => (a.missing === b.missing ? (b.ageDays || 0) - (a.ageDays || 0) : a.missing ? -1 : 1))
+  if (!known.length) return { free: null, inAccounts: null, due: null, saved: null, accounts: rows, stale: stale[0] || null }
+  const inCents = known.reduce((sum, r) => sum + toCents(r.balance), 0)
+  const transferCat = new Set((categories || []).filter((c) => c.transfer).map((c) => c.id))
+  const spendingIds = new Set(spending.map((a) => a.id))
+  const byId = Object.fromEntries((accounts || []).map((a) => [a.id, a]))
+  let dueCents = 0
+  let savedCents = 0
+  for (const b of bills || []) {
+    if (!billAppliesTo(b, periodKey)) continue
+    const paid = Boolean(b.payments?.[periodKey])
+    const bal = b.balanceAccountId && (balances || []).find((x) => x.id === b.balanceAccountId)
+    if (paid && bal?.type === 'savings') savedCents += toCents(b.amount)
+    if (paid) continue
+    // a bill paid off the card doesn't come out of the money he has
+    if (b.accountId && byId[b.accountId] && !spendingIds.has(b.accountId)) continue
+    // a move between two spending accounts leaves the total where it was
+    if (transferCat.has(b.categoryId) && b.counterAccountId && spendingIds.has(b.counterAccountId)) continue
+    dueCents += toCents(b.amount)
+  }
+  return {
+    free: fromCents(inCents - dueCents),
+    inAccounts: fromCents(inCents),
+    due: fromCents(dueCents),
+    saved: fromCents(savedCents),
+    accounts: rows,
+    stale: stale[0] || null
+  }
+}
 
 export async function getCash() {
   const raw = load(KEYS.cash, null)
@@ -489,28 +774,6 @@ function withTransferFlag(record, categories) {
     return rest
   }
   return record
-}
-
-// Pure: the balance implied by the anchor plus everything logged since it.
-// `transactions` are the decimal-amount records the screens already hold.
-export function runningBalance(cash, transactions) {
-  if (!cash?.enabled) return null
-  const since = (transactions || []).filter((t) => t.date >= cash.openingDate)
-  const inCents = since
-    .filter((t) => counts(t) && t.type === 'income')
-    .reduce((sum, t) => sum + toCents(t.amount), 0)
-  const outCents = since
-    .filter((t) => counts(t) && t.type === 'expense')
-    .reduce((sum, t) => sum + toCents(t.amount), 0)
-  const openingCents = toCents(cash.openingValue)
-  return {
-    balance: fromCents(openingCents + inCents - outCents),
-    opening: fromCents(openingCents),
-    income: fromCents(inCents),
-    spent: fromCents(outCents),
-    since: cash.openingDate,
-    counted: since.length
-  }
 }
 
 // --- Learned merchants -------------------------------------------------
@@ -616,8 +879,89 @@ export async function restoreCategory(categoryId) {
 
 // --- Transactions -------------------------------------------------------
 
+// Rows written before accounts existed carry only a provenance `source` tag.
+// That tag does say which bank they came from, so it is read once into a real
+// accountId — after which the account is the thing of record and `source` goes
+// back to being provenance.
+//
+// The other end of an own-account move is filled in only from literal
+// descriptors on his own statements, never from merchant guessing:
+//   - "Revolut**55x top-up" left the current account for Revolut
+//   - "To / From EUR Flexible Cash Funds" moved money between Revolut and its
+//     savings vault
+// Anything unrecognised stays one-sided and surfaces on Reconcile, which is
+// exactly what Reconcile is for.
+const TOP_UP_TO_REVOLUT = /revolut\*\*55\d/i
+const REVOLUT_TOP_UP_CREDIT = /apple pay top-up/i
+const VAULT_MOVE = /eur flexible cash funds/i
+
+const dayNumber = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return Date.UTC(y, m - 1, d) / 86400000
+}
+
+function migrateTransactionAccounts(list) {
+  if (list.every((t) => t.accountId)) return list
+  const out = list.map((t) => {
+    if (t.accountId) return t
+    const src = t.source || ''
+    // The descriptor decides, not the provenance tag: three of his top-ups were
+    // merged with rows he typed into the app and so carry no source at all.
+    const isTopUp = t.type === 'expense' && TOP_UP_TO_REVOLUT.test(t.note || '')
+    let accountId
+    if (src === 'bank-main' || isTopUp) accountId = 'main'
+    // pocket movements belong to the vault, not the Revolut current account —
+    // the statement's current-account section reconciles without them
+    else if (src === 'bank-revolut-pocket') accountId = 'revolut-savings'
+    else if (src.startsWith('bank-revolut')) accountId = 'revolut'
+    if (!accountId) return t
+    const next = { ...t, accountId }
+    if (accountId === 'revolut' && VAULT_MOVE.test(t.note || '')) next.counterAccountId = 'revolut-savings'
+    return next
+  })
+
+  // A top-up only needs its far end filled in when Revolut's own record of the
+  // credit is missing. Where both legs survived — the current-account side dated by the
+  // card terminal, the Revolut side a day later — crediting Revolut from the
+  // current-account row as well would count the money twice. Matched one-to-one, nearest
+  // date first, so two EUR 20 top-ups cannot both claim one EUR 20 credit.
+  const credits = out
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => t.accountId === 'revolut' && t.type === 'income' && REVOLUT_TOP_UP_CREDIT.test(t.note || ''))
+  const topUps = out
+    .map((t, i) => ({ t, i }))
+    .filter(({ t, i }) => !list[i].accountId && t.accountId === 'main' && t.type === 'expense' && TOP_UP_TO_REVOLUT.test(t.note || ''))
+  // Every plausible pairing, closest first, assigned globally. Greedy per
+  // top-up in list order could let a later top-up take a credit that belongs
+  // to an earlier, nearer one — totals still right, but a EUR 20 on the wrong
+  // date, which is enough to throw off a reconcile run in between.
+  const pairs = []
+  for (const u of topUps) {
+    for (const c of credits) {
+      const gap = Math.abs(dayNumber(c.t.date) - dayNumber(u.t.date))
+      if (c.t.amount === u.t.amount && gap <= 4) pairs.push({ u: u.i, c: c.i, gap })
+    }
+  }
+  pairs.sort((a, b) => a.gap - b.gap)
+  const matchedTopUps = new Set()
+  const claimed = new Set()
+  for (const p of pairs) {
+    if (matchedTopUps.has(p.u) || claimed.has(p.c)) continue
+    matchedTopUps.add(p.u)
+    claimed.add(p.c)
+  }
+  // Revolut has no record of the credit for these, so the current-account row supplies it.
+  for (const u of topUps) {
+    if (!matchedTopUps.has(u.i)) out[u.i] = { ...out[u.i], counterAccountId: 'revolut' }
+  }
+  return out
+}
+
 function loadTransactionsRaw() {
-  return load(KEYS.transactions, [])
+  const raw = load(KEYS.transactions, [])
+  const migrated = migrateTransactionAccounts(raw)
+  if (migrated !== raw) save(KEYS.transactions, migrated)
+  return migrated
 }
 
 function toDisplayTransaction(t) {
@@ -626,12 +970,13 @@ function toDisplayTransaction(t) {
 
 export async function getTransactions() {
   const list = loadTransactionsRaw()
-  return list.map(toDisplayTransaction).sort((a, b) => new Date(b.date) - new Date(a.date))
+  return list.map(toDisplayTransaction).sort((a, b) => byDateDesc(a.date, b.date))
 }
 
 // --- Category -> balance auto-link --------------------------------------
-// Some recurring expenses are really debt repayments: the Humm Group "TV
-// repayment" line is a payment against a debt, not ordinary spending. A
+// Some recurring expenses are really debt repayments: the monthly instalment
+// on a TV bought on a payment plan is a payment against a debt, not ordinary
+// spending. A
 // category can name one debt account, set once in Settings, and every expense
 // filed under it then writes the matching balance entry by itself instead of
 // needing a second manual visit to Balances.
@@ -648,9 +993,15 @@ export async function getTransactions() {
 // rewrite a debt's history in bulk with no way to see what it did.
 
 function applyAutoBalance(record) {
+  // A bill or import that already moved its Balances card says so; moving a
+  // category-linked debt as well would take the same payment off twice.
+  if (record.autoBalanceEntryId) return { record }
   if (record.type !== 'expense') return { record }
   const cat = loadCategoriesRaw().find((c) => c.id === record.categoryId)
   if (!cat?.linkedBalanceAccountId) return { record }
+  // Logged from that same card in Balances: the card already has its new
+  // balance, so taking the payment off again would count it twice.
+  if (record.balanceAccountId && record.balanceAccountId === cat.linkedBalanceAccountId) return { record }
   const accounts = loadBalancesRaw()
   const account = accounts.find((a) => a.id === cat.linkedBalanceAccountId)
   // Account deleted, or no longer a debt: skip silently. The transaction is
@@ -683,6 +1034,10 @@ function reverseAutoBalance(record) {
 
 export async function addTransaction(tx) {
   const list = loadTransactionsRaw()
+  // Every screen checks the date first; this is the backstop, so a row can
+  // never be stored without one (it would belong to no period and break the
+  // Activity list).
+  if (!ISO_DAY.test(tx.date || '')) tx = { ...tx, date: todayLocal() }
   const { record, effect } = applyAutoBalance(
     withTransferFlag({ id: id(), ...tx, amount: toCents(tx.amount) }, loadCategoriesRaw())
   )
@@ -693,13 +1048,81 @@ export async function addTransaction(tx) {
   return effect ? { ...toDisplayTransaction(record), _autoBalance: effect } : toDisplayTransaction(record)
 }
 
+// Statement import (see statements.js): saves the rows marked new, links any
+// bill a row pays (and moves its Balances card, like tapping Paid does), and
+// keeps the bank's own text in bankNote so the next import recognises the
+// shop even after the note has been tidied.
+export async function importStatementRows(rows) {
+  const list = loadTransactionsRaw()
+  const cats = loadCategoriesRaw()
+  const bills = loadBillsRaw()
+  const balances = loadBalancesRaw()
+  let added = 0
+  let billsMarked = 0
+  for (const r of rows || []) {
+    if (r.status && r.status !== 'new') continue
+    const record = withTransferFlag(
+      {
+        id: id(),
+        type: r.type,
+        amount: toCents(r.amount),
+        categoryId: r.categoryId,
+        date: r.date,
+        note: r.note,
+        ...(r.bankNote ? { bankNote: r.bankNote } : {}),
+        accountId: r.accountId,
+        source: 'import',
+        ...(r.transfer ? { transfer: true } : {}),
+        ...(r.counterAccountId ? { counterAccountId: r.counterAccountId } : {})
+      },
+      cats
+    )
+    const bill = r.billId && bills.find((b) => b.id === r.billId)
+    if (bill && r.billPeriod && !bill.payments?.[r.billPeriod]) {
+      bill.payments = bill.payments || {}
+      bill.payments[r.billPeriod] = { paidDate: r.date, transactionId: record.id }
+      billsMarked++
+      const pot = bill.balanceAccountId && balances.find((a) => a.id === bill.balanceAccountId)
+      if (pot && (pot.type === 'savings' || pot.type === 'debt')) {
+        const entry = addPotEntry(pot, record.amount, r.date)
+        record.autoBalanceAccountId = pot.id
+        record.autoBalanceEntryId = entry.id
+      }
+    }
+    list.push(record)
+    added++
+  }
+  save(KEYS.transactions, list)
+  save(KEYS.bills, bills)
+  save(KEYS.balances, balances)
+  return { added, billsMarked }
+}
+
 // Bulk import: adds a batch of transactions on top of what's already
 // there, rather than replacing anything, so a bank statement or
 // screenshot batch can be merged in safely.
+// Rows from an import file, kept only when they can be stored safely: a
+// real YYYY-MM-DD date, an amount of at least a cent, and expense or income
+// (anything else is read as an expense). The preview's isDuplicate flag is
+// for the screen only and is dropped. Anything that isn't a list gives none.
+export function cleanImportRows(list) {
+  if (!Array.isArray(list)) return []
+  const rows = []
+  for (const t of list) {
+    if (!t || typeof t !== 'object') continue
+    if (!ISO_DAY.test(t.date || '')) continue
+    const amount = typeof t.amount === 'number' ? t.amount : parseFloat(String(t.amount ?? '').replace(',', '.'))
+    if (!Number.isFinite(amount) || Math.round(amount * 100) < 1) continue
+    const { isDuplicate, ...rest } = t
+    rows.push({ ...rest, amount, type: t.type === 'income' ? 'income' : 'expense' })
+  }
+  return rows
+}
+
 export async function importTransactions(list) {
   const existing = loadTransactionsRaw()
   const cats = loadCategoriesRaw()
-  const added = list.map((t) => withTransferFlag({ id: id(), ...t, amount: toCents(t.amount) }, cats))
+  const added = cleanImportRows(list).map((t) => withTransferFlag({ ...t, id: id(), amount: toCents(t.amount) }, cats))
   save(KEYS.transactions, [...existing, ...added])
   return added.length
 }
@@ -720,7 +1143,8 @@ function transactionFingerprint(t) {
 export async function findImportDuplicates(list) {
   const existing = await getTransactions()
   const existingFingerprints = new Set(existing.map(transactionFingerprint))
-  return list.map((t) => ({ ...t, isDuplicate: existingFingerprints.has(transactionFingerprint(t)) }))
+  // Keeps every row in order (Scan matches the flags back by position).
+  return (Array.isArray(list) ? list : []).map((t) => ({ ...t, isDuplicate: existingFingerprints.has(transactionFingerprint(t)) }))
 }
 
 export async function updateTransaction(txId, updates) {
@@ -728,6 +1152,7 @@ export async function updateTransaction(txId, updates) {
   const tx = list.find((t) => t.id === txId)
   if (!tx) return null
   const finalUpdates = { ...updates }
+  if ('date' in finalUpdates && !ISO_DAY.test(finalUpdates.date || '')) delete finalUpdates.date
   if ('amount' in finalUpdates && finalUpdates.amount != null) {
     finalUpdates.amount = toCents(finalUpdates.amount)
   }
@@ -753,13 +1178,67 @@ export async function updateTransaction(txId, updates) {
   return effect ? { ...toDisplayTransaction(tx), _autoBalance: effect } : toDisplayTransaction(tx)
 }
 
+// Deleting a row that paid a bill also un-pays that bill (otherwise the bill
+// would stay ticked off by a row that no longer exists, and safe to spend
+// would stop counting it). Returns what it unlinked, so Undo can put it back.
 export async function deleteTransaction(txId) {
   const list = loadTransactionsRaw()
-  reverseAutoBalance(list.find((t) => t.id === txId))
+  const record = list.find((t) => t.id === txId)
+  reverseAutoBalance(record)
+  const bills = loadBillsRaw()
+  const billLinks = []
+  for (const b of bills) {
+    for (const [period, p] of Object.entries(b.payments || {})) {
+      if (p?.transactionId === txId) {
+        billLinks.push({ billId: b.id, period, paidDate: p.paidDate })
+        delete b.payments[period]
+      }
+    }
+  }
+  if (billLinks.length) save(KEYS.bills, bills)
   save(
     KEYS.transactions,
     list.filter((t) => t.id !== txId)
   )
+  return { billLinks, potAccountId: record?.autoBalanceAccountId || null }
+}
+
+// Undo of a delete: the same row back with its id, its bill payments
+// re-linked, and its Balances card moved again (by the bill/import route, or
+// by a category link, exactly as the first time).
+export async function restoreTransaction(tx, { billLinks = [], potAccountId = null } = {}) {
+  const list = loadTransactionsRaw()
+  const { autoBalanceAccountId, autoBalanceEntryId, ...rest } = tx
+  let record = withTransferFlag({ ...rest, amount: toCents(tx.amount) }, loadCategoriesRaw())
+  if (list.some((t) => t.id === record.id)) record.id = id()
+  let effect = null
+  if (potAccountId) {
+    const balances = loadBalancesRaw()
+    const pot = balances.find((a) => a.id === potAccountId)
+    if (pot && (pot.type === 'savings' || pot.type === 'debt')) {
+      const entry = addPotEntry(pot, record.amount, record.date)
+      save(KEYS.balances, balances)
+      record = { ...record, autoBalanceAccountId: pot.id, autoBalanceEntryId: entry.id }
+    }
+  } else {
+    const applied = applyAutoBalance(record)
+    record = applied.record
+    effect = applied.effect
+  }
+  list.push(record)
+  save(KEYS.transactions, list)
+  if (billLinks.length) {
+    const bills = loadBillsRaw()
+    for (const l of billLinks) {
+      const b = bills.find((x) => x.id === l.billId)
+      if (b && !b.payments?.[l.period]) {
+        b.payments = b.payments || {}
+        b.payments[l.period] = { paidDate: l.paidDate, transactionId: record.id }
+      }
+    }
+    save(KEYS.bills, bills)
+  }
+  return effect ? { ...toDisplayTransaction(record), _autoBalance: effect } : toDisplayTransaction(record)
 }
 
 // --- Bills -------------------------------------------------------
@@ -794,7 +1273,8 @@ function loadBillsRaw() {
 }
 
 function toDisplayBill(b) {
-  return { ...b, amount: fromCents(b.amount) }
+  // minAmount: the least a set-aside bill may be planned at (a card payment).
+  return { ...b, amount: fromCents(b.amount), ...(b.minAmount != null ? { minAmount: fromCents(b.minAmount) } : {}) }
 }
 
 export async function getBills() {
@@ -809,7 +1289,10 @@ export async function addBill({ name, amount, categoryId, dueDay }) {
     amount: toCents(amount),
     categoryId,
     dueDay: Math.min(31, Math.max(1, parseInt(dueDay, 10) || 1)),
-    payments: {}
+    payments: {},
+    // A bill added today starts this pay period; without this it read as
+    // unpaid in every period before it existed.
+    startPeriod: currentPeriodKey(await getPayDay())
   }
   list.push(record)
   save(KEYS.bills, list)
@@ -846,6 +1329,19 @@ export async function deleteBill(billId) {
   )
 }
 
+// Moves a Balances savings or debt card by a payment: savings go up, a debt
+// comes down. The entry is dated no earlier than the card's newest reading,
+// so a back-dated payment (last month's bill paid today, an older row in an
+// import) still becomes the latest figure instead of hiding behind it.
+function addPotEntry(pot, cents, date) {
+  const latest = latestEntry(pot)
+  const value = pot.type === 'savings' ? (latest?.value ?? 0) + cents : Math.max(0, (latest?.value ?? 0) - cents)
+  const when = latest && latest.date > date ? latest.date : date
+  const entry = { id: id(), date: when, value, auto: true }
+  pot.entries.push(entry)
+  return entry
+}
+
 export async function markBillPaid(billId, monthPrefix) {
   const bills = loadBillsRaw()
   const bill = bills.find((b) => b.id === billId)
@@ -855,13 +1351,36 @@ export async function markBillPaid(billId, monthPrefix) {
   const isCurrentPeriod = monthPrefix === currentPeriodKey(payDay)
   const paidDate = isCurrentPeriod ? todayLocal() : billDateWithinPeriod(monthPrefix, payDay, bill.dueDay)
 
+  // A bill can be a standing transfer into a savings pot (money set aside each
+  // payday). It then names the account the money leaves, the account it lands
+  // in, and optionally the Balances savings card it adds to. The new card
+  // entry is recorded on the transaction the same way an auto-balance is, so
+  // marking the bill unpaid (which deletes the transaction) takes it back off.
+  const extra = {}
+  if (bill.accountId) extra.accountId = bill.accountId
+  const cat = loadCategoriesRaw().find((c) => c.id === bill.categoryId)
+  if (cat?.transfer && bill.counterAccountId && bill.counterAccountId !== bill.accountId) {
+    extra.counterAccountId = bill.counterAccountId
+  }
+  if (bill.balanceAccountId) {
+    const balances = loadBalancesRaw()
+    const pot = balances.find((a) => a.id === bill.balanceAccountId)
+    if (pot && (pot.type === 'savings' || pot.type === 'debt')) {
+      const entry = addPotEntry(pot, bill.amount, paidDate)
+      save(KEYS.balances, balances)
+      extra.autoBalanceAccountId = pot.id
+      extra.autoBalanceEntryId = entry.id
+    }
+  }
+
   const record = await addTransaction({
     amount: fromCents(bill.amount),
     categoryId: bill.categoryId,
     date: paidDate,
     note: bill.name,
     type: 'expense',
-    source: 'bill'
+    source: 'bill',
+    ...extra
   })
 
   bill.payments[monthPrefix] = { paidDate, transactionId: record.id }
@@ -883,10 +1402,628 @@ export async function markBillUnpaid(billId, monthPrefix) {
   return toDisplayBill(bill)
 }
 
+// A bill can start partway through the history (a new savings transfer set
+// up today shouldn't read as missed in every earlier period). `startPeriod`
+// is the first period key it applies to; bills without one always apply.
+export function billAppliesTo(bill, periodKey) {
+  return !bill?.startPeriod || periodKey >= bill.startPeriod
+}
+
+// --- Safe to spend ---------------------------------------------------
+// What can still be spent this period without missing a bill or the money
+// set aside: income in, minus what's been spent, minus bills not paid yet,
+// minus every transfer bill (money moved into savings). A paid ordinary bill
+// is already inside `spent`; a transfer bill never is, paid or not, because
+// transfers stay out of spending, so it is taken off separately.
+// Takes and returns display units (decimal money), like the summary.
+//
+// A credit card paid off by a transfer bill: a purchase on the card counts as
+// spending in the period it's made, and the repayment pays it off in a later
+// period. Counting the whole repayment as set aside would count that purchase
+// a second time, so the part of the repayment that pays for card spending
+// already counted (in an earlier period of the plan) comes off what's set
+// aside. Card spending from before the plan started stays in the repayment:
+// it is part of the old debt, and its periods have ended.
+export function safeToSpend({ income, spent }, bills, categories, periodKey, { transactions, balances, payDay } = {}) {
+  const transferCat = new Set((categories || []).filter((c) => c.transfer).map((c) => c.id))
+  let billsDueCents = 0
+  let billsDueCount = 0
+  let setAsideCents = 0
+  let cardCoveredCents = 0
+  for (const b of bills || []) {
+    if (!billAppliesTo(b, periodKey)) continue
+    const amount = toCents(b.amount)
+    if (transferCat.has(b.categoryId)) {
+      setAsideCents += amount
+      cardCoveredCents += cardSpendCovered(b, periodKey, { transactions, balances, categories, payDay })
+    } else if (!b.payments?.[periodKey]) {
+      billsDueCents += amount
+      billsDueCount++
+    }
+  }
+  setAsideCents -= cardCoveredCents
+  const safeCents = toCents(income) - toCents(spent) - billsDueCents - setAsideCents
+  return {
+    income,
+    spent,
+    billsDue: fromCents(billsDueCents),
+    billsDueCount,
+    setAside: fromCents(setAsideCents),
+    cardCovered: fromCents(cardCoveredCents),
+    safe: fromCents(safeCents)
+  }
+}
+
+// How much of a card repayment bill, this period, pays for card spending
+// already counted in an earlier period of its plan (cents). Walks the periods
+// from the bill's start: each period's net card spending joins a pool, and
+// each later repayment takes from the pool up to its own amount.
+function cardSpendCovered(bill, periodKey, { transactions, balances, categories, payDay }) {
+  if (!transactions || payDay == null || !bill.counterAccountId || !bill.startPeriod) return 0
+  const debt = (balances || []).find((a) => a.id === bill.balanceAccountId)
+  if (debt?.type !== 'debt') return 0
+  const excluded = excludedCategoryIds(categories || [])
+  const onCard = transactions.filter(
+    (t) => t.accountId === bill.counterAccountId && !isTransfer(t) && !excluded.has(t.categoryId)
+  )
+  const netSpend = (key) =>
+    onCard
+      .filter((t) => inPeriod(t.date, key, payDay))
+      .reduce((sum, t) => sum + (t.type === 'expense' ? toCents(t.amount) : -toCents(t.amount)), 0)
+  const amount = toCents(bill.amount)
+  let pool = 0
+  let key = bill.startPeriod
+  for (let guard = 0; guard < 240 && key < periodKey; guard++, key = shiftMonthPrefix(key, 1)) {
+    pool = Math.max(0, pool - amount) // that period's repayment took its share
+    pool = Math.max(0, pool + netSpend(key)) // its card spending waits for the next repayment
+  }
+  return key === periodKey ? Math.min(amount, pool) : 0
+}
+
+// --- Tripsy -------------------------------------------------------------
+// The last trips read from Tripsy (see tripsy.js), kept so the app works
+// offline, and the goals that follow a trip: their target is your share
+// of what's still to pay for it, updated whenever the trips are read.
+export async function getTripsyCache() {
+  return load(KEYS.tripsy, null)
+}
+
+export async function saveTripsyCache(trips) {
+  const cache = { fetchedAt: new Date().toISOString(), trips }
+  save(KEYS.tripsy, cache)
+  return cache
+}
+
+export async function clearTripsyCache() {
+  localStorage.removeItem(KEYS.tripsy)
+}
+
+export async function linkGoalToTrip(accountId, slug) {
+  const accounts = loadBalancesRaw()
+  const account = accounts.find((a) => a.id === accountId)
+  if (!account?.goal) return null
+  if (slug) account.goal.tripSlug = slug
+  else delete account.goal.tripSlug
+  save(KEYS.balances, accounts)
+  return toDisplayBalanceAccount(account)
+}
+
+// remainingFor(trip) → euros still to pay (his share). Returns how many goal
+// targets changed.
+export async function syncTripGoals(trips, remainingFor) {
+  const accounts = loadBalancesRaw()
+  let changed = 0
+  for (const a of accounts) {
+    const slug = a.goal?.tripSlug
+    if (!slug) continue
+    const trip = (trips || []).find((t) => t.slug === slug)
+    if (!trip) continue
+    const target = toCents(remainingFor(trip))
+    if (target > 0 && target !== a.goal.target) {
+      a.goal.target = target
+      changed++
+    }
+    a.goal.syncedAt = new Date().toISOString()
+  }
+  save(KEYS.balances, accounts)
+  return changed
+}
+
+// --- Payday plan -----------------------------------------------------
+// The figures the payday planner starts from, for one period:
+//  - income: wages already in this period, else the last period's wages
+//    (the salary often lands after payday morning);
+//  - setAside: savings and transfer bills (Credit Union, a trip pot, a card
+//    payment), each with its goal's needs where it has one;
+//  - bills: every other bill;
+//  - limits: spending categories that have no bill.
+// Display units in and out, like the summary.
+const SET_ASIDE_CATEGORY = /saving|invest/i
+
+export function isSetAsideBill(bill, categories) {
+  const cat = (categories || []).find((c) => c.id === bill.categoryId)
+  return Boolean(cat?.transfer) || SET_ASIDE_CATEGORY.test(cat?.name || '') || SET_ASIDE_CATEGORY.test(bill.categoryId || '')
+}
+
+export function planOverview({ periodKey, payDay, bills, categories, balances, transactions }) {
+  const wagesIn = (key) =>
+    (transactions || [])
+      .filter((t) => t.type === 'income' && !isTransfer(t) && t.categoryId === 'wages' && inPeriod(t.date, key, payDay))
+      .reduce((sum, t) => sum + toCents(t.amount), 0)
+  const thisWages = wagesIn(periodKey)
+  const lastWages = wagesIn(shiftMonthPrefix(periodKey, -1))
+  const applying = (bills || []).filter((b) => billAppliesTo(b, periodKey))
+  const goalFor = (b) => {
+    const acct = (balances || []).find((a) => a.id === b.balanceAccountId)
+    return acct?.goal ? { account: acct, progress: goalProgress(acct, bills, payDay) } : null
+  }
+  const setAside = applying
+    .filter((b) => isSetAsideBill(b, categories))
+    .sort((a, b) => b.amount - a.amount)
+    .map((b) => ({ bill: b, goal: goalFor(b) }))
+  const fixed = applying.filter((b) => !isSetAsideBill(b, categories)).sort((a, b) => b.amount - a.amount)
+  const billCats = new Set(applying.map((b) => b.categoryId))
+  const limits = (categories || []).filter(
+    (c) => c.kind !== 'income' && !c.archived && !isExcludedFromTotals(c) && !billCats.has(c.id)
+  )
+  return {
+    income: fromCents(thisWages || lastWages),
+    incomeIsEstimate: !thisWages,
+    bills: fixed,
+    billsTotal: fromCents(fixed.reduce((sum, b) => sum + toCents(b.amount), 0)),
+    setAside,
+    limits
+  }
+}
+
+// Limits for one pay period only, set in the payday plan ("just this
+// period"): Qatar money in one month, gifts in December. Stored per period
+// as cents; null removes it so the usual limit applies again.
+export async function getPeriodLimits(periodKey) {
+  const all = load(KEYS.periodLimits, {})
+  return Object.fromEntries(Object.entries(all[periodKey] || {}).map(([k, v]) => [k, fromCents(v)]))
+}
+
+export async function setPeriodLimit(periodKey, categoryId, value) {
+  const all = load(KEYS.periodLimits, {})
+  const forPeriod = { ...(all[periodKey] || {}) }
+  if (value == null) delete forPeriod[categoryId]
+  else forPeriod[categoryId] = toCents(value)
+  if (Object.keys(forPeriod).length) all[periodKey] = forPeriod
+  else delete all[periodKey]
+  save(KEYS.periodLimits, all)
+}
+
+// --- Apple Pay payments to check ---------------------------------------
+// Payments from the Shortcuts automation (applePay.js) wait here, in display
+// units, until confirmed or dismissed. Settings: which Wallet card is which
+// account, and when the last one arrived.
+export async function getApplePayPending() {
+  return load(KEYS.applePay, [])
+}
+
+export async function addApplePayPending(items) {
+  const list = load(KEYS.applePay, [])
+  const seen = new Set(list.map((p) => p.id))
+  const added = (items || []).filter((p) => !seen.has(p.id))
+  if (!added.length) return list
+  const next = [...list, ...added].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  save(KEYS.applePay, next)
+  const settings = load(KEYS.applePaySettings, {})
+  const newest = added.reduce((m, p) => (String(p.at) > String(m.at) ? p : m), added[0])
+  save(KEYS.applePaySettings, { ...settings, last: { at: newest.at, merchant: newest.merchant, amount: newest.amount } })
+  return next
+}
+
+export async function removeApplePayPending(ids) {
+  const drop = new Set(ids || [])
+  const next = load(KEYS.applePay, []).filter((p) => !drop.has(p.id))
+  save(KEYS.applePay, next)
+  return next
+}
+
+export async function getApplePaySettings() {
+  return { cards: {}, ...load(KEYS.applePaySettings, {}) }
+}
+
+export async function setApplePayCard(card, accountId) {
+  const settings = { cards: {}, ...load(KEYS.applePaySettings, {}) }
+  settings.cards = { ...settings.cards, [card]: accountId }
+  save(KEYS.applePaySettings, settings)
+  return settings
+}
+
+// Whether a period's plan has been made or put off, so the payday card
+// shows until one of those happens and then leaves it alone.
+export async function getPlanState(periodKey) {
+  return load(KEYS.plans, {})[periodKey] || null
+}
+
+// `extra` carries what the plan itself needs back next time it opens: the
+// income typed in (used while the period's wages haven't arrived yet).
+export async function setPlanState(periodKey, status, extra = {}) {
+  const all = load(KEYS.plans, {})
+  all[periodKey] = { ...extra, status, at: new Date().toISOString() }
+  save(KEYS.plans, all)
+  return all[periodKey]
+}
+
+// --- Limit warnings --------------------------------------------------
+// Compares a period's summary before and after a change, and reports the
+// category the change pushed past 80% of its limit, or past the limit
+// itself. Only an upward crossing counts, so the same warning doesn't
+// repeat on every later coffee.
+export const LIMIT_NEAR = 0.8
+
+export function budgetCrossing(before, after, categoryId) {
+  const b = before?.byCategory?.find((c) => c.id === categoryId)
+  const a = after?.byCategory?.find((c) => c.id === categoryId)
+  const budget = a?.effectiveBudget
+  if (!a || !(budget > 0)) return null
+  const was = (b?.spent || 0) / budget
+  const now = a.spent / budget
+  let level = null
+  if (now > 1 && was <= 1) level = 'over'
+  else if (now >= LIMIT_NEAR && was < LIMIT_NEAR) level = 'near'
+  if (!level) return null
+  return { categoryId, name: a.name, spent: a.spent, budget, fraction: now, level }
+}
+
+// --- Reminders --------------------------------------------------------
+// Settings for the phone reminders and the in-app limit warnings. All on
+// by default except hiding amounts on the lock screen.
+const REMINDER_DEFAULTS = {
+  payday: true,
+  bills: true,
+  nothingLogged: true,
+  goals: true,
+  limits: true,
+  hideAmounts: false,
+  time: '09:00'
+}
+
+export async function getReminderSettings() {
+  return { ...REMINDER_DEFAULTS, ...load(KEYS.reminders, {}) }
+}
+
+export async function setReminderSettings(updates) {
+  const next = { ...REMINDER_DEFAULTS, ...load(KEYS.reminders, {}), ...updates }
+  if (!/^\d{2}:\d{2}$/.test(next.time)) next.time = REMINDER_DEFAULTS.time
+  save(KEYS.reminders, next)
+  return next
+}
+
+// A stable positive 31-bit id per reminder, so rescheduling replaces rather
+// than duplicates.
+function reminderId(str) {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 1) || 1
+}
+
+const isoAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+const utcIso = (d) => d.toISOString().slice(0, 10)
+
+// Works out every reminder for the next couple of months from what's on the
+// device. Pure: takes plain data (display units) and returns
+// [{ id, at: Date, title, body }]; the native layer does the scheduling.
+// Texts come from `text(key, vars)` so this stays language-free, and
+// `money(v)` formats amounts. With hideAmounts, no name or figure is used.
+export function planReminders({ bills, categories, balances, transactions, payDay, settings, now = new Date(), text, money, weekday }) {
+  const s = { ...REMINDER_DEFAULTS, ...(settings || {}) }
+  const [hh, mm] = s.time.split(':').map(Number)
+  const at = (iso) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d, hh, mm, 0, 0)
+  }
+  const horizon = new Date(now.getTime() + 62 * 86400000)
+  const inWindow = (d) => d > now && d <= horizon
+  const transferCat = new Set((categories || []).filter((c) => c.transfer).map((c) => c.id))
+  const out = []
+  const push = (key, when, title, body) => out.push({ id: reminderId(key), at: when, title, body })
+
+  // the reminders are worked out for `now`, which tests set, not the clock
+  const nowIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const firstKey = currentPeriodKey(payDay, nowIso)
+  const keys = [0, 1, 2, 3].map((i) => shiftMonthPrefix(firstKey, i))
+
+  if (s.payday) {
+    for (const key of keys) {
+      const start = utcIso(periodBounds(key, payDay).start)
+      const when = at(start)
+      if (!inWindow(when)) continue
+      const moves = (bills || []).filter((b) => transferCat.has(b.categoryId) && billAppliesTo(b, key) && !b.payments?.[key])
+      let body
+      if (!moves.length) body = text('remPaydayBody')
+      else if (s.hideAmounts) body = text('remPaydayBodyHidden')
+      else {
+        const total = moves.reduce((sum, b) => sum + toCents(b.amount), 0)
+        body = text('remPaydayBodyMove', { amount: money(fromCents(total)), name: moves.length === 1 ? moves[0].name : text('remYourSavings') })
+      }
+      push(`payday|${key}`, when, text('remPaydayTitle'), body)
+    }
+  }
+
+  if (s.bills) {
+    const byDay = new Map()
+    for (const key of keys) {
+      for (const b of bills || []) {
+        if (transferCat.has(b.categoryId) || !billAppliesTo(b, key) || b.payments?.[key]) continue
+        const due = billDateWithinPeriod(key, payDay, b.dueDay)
+        const day = isoAddDays(due, -1)
+        if (!inWindow(at(day))) continue
+        if (!byDay.has(day)) byDay.set(day, [])
+        byDay.get(day).push(b)
+      }
+    }
+    for (const [day, list] of byDay) {
+      list.sort((a, b) => b.amount - a.amount)
+      if (s.hideAmounts) {
+        push(`bills|${day}`, at(day), list.length === 1 ? text('remBillTitleHidden') : text('remBillsTitleHidden', { n: list.length }), text('remBillBodyHidden'))
+      } else {
+        const first = `${list[0].name}, ${money(list[0].amount)}`
+        const body = list.length === 1 ? first : list.length === 2 ? text('remTwoBills', { a: first, b: `${list[1].name}, ${money(list[1].amount)}` }) : text('remMoreBills', { a: first, n: list.length - 1 })
+        push(`bills|${day}`, at(day), text('remBillTitle'), body)
+      }
+    }
+  }
+
+  if (s.nothingLogged && transactions?.length) {
+    const last = transactions.reduce((m, t) => (t.date > m ? t.date : m), '')
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const remindDay = [isoAddDays(last, 3), isoAddDays(todayIso, 1)].sort().pop()
+    const when = at(remindDay)
+    if (inWindow(when)) push(`log|${last}`, when, text('remLogTitle', { day: weekday(last) }), text('remLogBody'))
+  }
+
+  if (s.goals) {
+    const nextStart = utcIso(periodBounds(keys[1], payDay).start)
+    const when = at(isoAddDays(nextStart, 1))
+    for (const a of balances || []) {
+      if ((a.type !== 'savings' && a.type !== 'debt') || !a.goal) continue
+      const p = goalProgress(a, bills, payDay, nowIso)
+      if (!p || p.reached || p.onTrack || !inWindow(when)) continue
+      const body = s.hideAmounts
+        ? text('remGoalBodyHidden')
+        : text('remGoalBody', { left: money(p.remaining), per: money(p.neededPerPayday), n: p.paydaysLeft })
+      push(`goal|${a.id}|${nextStart}`, when, s.hideAmounts ? text('remGoalTitleHidden') : text('remGoalTitle', { name: a.name }), body)
+    }
+  }
+
+  // iOS keeps at most 64 pending; the soonest matter most.
+  return out.sort((a, b) => a.at - b.at).slice(0, 60)
+}
+
+// --- Repeat charges (subscriptions) ----------------------------------
+// Finds charges that come back at a steady rhythm for about the same amount:
+// subscriptions, plans, memberships. Works on what's already been logged or
+// imported, nothing else. Same shop, same-ish amount (within 12% or 50c, so a
+// price rise stays one subscription while a €0.99 and a €9.99 from the same
+// shop stay two), at least three times, mostly monthly or weekly apart.
+// "Stopped" means the next charge is more than 10 days late.
+const SUB_GENERIC = new Set(['card', 'purchase', 'payment', 'fee', 'transfer', 'to', 'from', 'the', 'pos', 'dd', 'so'])
+
+function subscriptionKey(note) {
+  const words = merchantKey(note).split(' ').filter(Boolean)
+  const first = words.findIndex((w) => !SUB_GENERIC.has(w) && w.length >= 3 && !/^\d+$/.test(w))
+  if (first < 0) return null
+  // A fee or plan line keeps its next word, so "Metal plan fee" and
+  // "Fee: maintaining account" don't merge with unrelated rows.
+  return words[first] === 'plan' || first > 0 ? words.slice(first, first + 2).join(' ') : words[first]
+}
+
+const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000)
+const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
+
+// Categories whose repeats are habits or commitments, not subscriptions:
+// takeaway every few weeks, fuel, travel, rent, savings, card repayments.
+const SUB_SKIP_CATEGORY = /food|grocer|restaurant|takeaway|holiday|travel|transport|fuel|rent|saving|invest|credit card|loan/i
+
+export function findSubscriptions(transactions, bills = [], today = todayLocal(), categories = []) {
+  const skipCats = new Set((categories || []).filter((c) => SUB_SKIP_CATEGORY.test(c.name || '') || SUB_SKIP_CATEGORY.test(c.id || '')).map((c) => c.id))
+  const groups = new Map()
+  for (const t of transactions || []) {
+    if (t.type !== 'expense' || isTransfer(t) || !t.note || skipCats.has(t.categoryId)) continue
+    // Money sent to a person is a person, not a subscription.
+    if (/^\s*(transfer|payment) (to|from)\b/i.test(t.note)) continue
+    const key = subscriptionKey(t.note)
+    if (!key) continue
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ date: t.date, cents: toCents(t.amount), note: t.note, id: t.id, categoryId: t.categoryId })
+  }
+
+  const found = []
+  for (const [key, rows] of groups) {
+    rows.sort((a, b) => a.date.localeCompare(b.date))
+    // Cluster by amount, comparing against the cluster's latest charge so a
+    // gradual price rise stays one subscription.
+    const clusters = []
+    for (const r of rows) {
+      const c = clusters.find((cl) => {
+        const ref = cl[cl.length - 1].cents
+        return Math.abs(r.cents - ref) <= Math.max(Math.round(ref * 0.12), 50)
+      })
+      if (c) c.push(r)
+      else clusters.push([r])
+    }
+    for (const cl of clusters) {
+      // One charge per day: a same-day pair is a split payment, not a cadence.
+      const charges = cl.filter((r, i) => i === 0 || r.date !== cl[i - 1].date)
+      if (charges.length < 3) continue
+      const gaps = charges.slice(1).map((r, i) => daysBetween(charges[i].date, r.date))
+      const sorted = [...gaps].sort((a, b) => a - b)
+      const median = sorted[Math.floor((sorted.length - 1) / 2)]
+      let cadence = null
+      if (median >= 26 && median <= 38) cadence = 'monthly'
+      else if (median >= 6 && median <= 8) cadence = 'weekly'
+      if (!cadence) continue
+      const [lo, hi] = cadence === 'monthly' ? [20, 45] : [5, 10]
+      // Mostly regular: gaps a month or two long (a skipped month) still count.
+      const regular = gaps.filter((g) => (g >= lo && g <= hi) || (cadence === 'monthly' && g >= 50 && g <= 70)).length
+      if (regular / gaps.length < 0.6) continue
+      const last = charges[charges.length - 1]
+      const step = cadence === 'monthly' ? Math.min(median, 31) : 7
+      const nextExpected = addDays(last.date, step)
+      const lateBy = daysBetween(nextExpected, today)
+      const stopped = lateBy > 10
+      // A stopped one is only worth showing while it's news: the last
+      // charge within about three months (did that cancellation work?).
+      if (stopped && daysBetween(last.date, today) > 100) continue
+      const ids = new Set(cl.map((r) => r.id))
+      const bill =
+        (bills || []).find((b) => Object.values(b.payments || {}).some((p) => p?.transactionId && ids.has(p.transactionId))) ||
+        (bills || []).find((b) => {
+          const bk = merchantKey(b.name)
+          return bk && (bk.split(' ').some((w) => w.length >= 4 && key.includes(w)) || key.split(' ').some((w) => w.length >= 4 && bk.includes(w)))
+        })
+      found.push({
+        // keyed on the shop and its latest price: importing older statements
+        // changes the earliest charge, so that must not change the key
+        key: `${key}|${last.cents}`,
+        merchant: key,
+        lastCents: last.cents,
+        name: last.note,
+        amount: fromCents(last.cents),
+        cadence,
+        monthly: fromCents(cadence === 'monthly' ? last.cents : Math.round((last.cents * 52) / 12)),
+        count: charges.length,
+        firstDate: charges[0].date,
+        lastDate: last.date,
+        nextExpected,
+        // late: the next charge is a few days overdue, often the first sign
+        // a cancellation worked
+        status: stopped ? 'stopped' : lateBy > 2 ? 'late' : 'active',
+        billId: bill?.id || null,
+        categoryId: cl[cl.length - 1].categoryId || null,
+        transactionIds: cl.map((r) => r.id)
+      })
+    }
+  }
+  const rank = { active: 0, late: 1, stopped: 2 }
+  return found.sort((a, b) => rank[a.status] - rank[b.status] || b.monthly - a.monthly)
+}
+
+// Whether a found subscription is one the person hid: same shop, and a
+// price within 12% (or 50c) of the one it had when hidden, so a small price
+// rise or older statements arriving later don't bring it back.
+export function isHiddenSubscription(sub, hidden) {
+  return (hidden || []).some((h) => {
+    const cut = String(h).lastIndexOf('|')
+    const merchant = String(h).slice(0, cut)
+    const cents = parseInt(String(h).slice(cut + 1), 10)
+    if (merchant !== sub.merchant || !Number.isFinite(cents)) return false
+    return Math.abs(sub.lastCents - cents) <= Math.max(Math.round(cents * 0.12), 50)
+  })
+}
+
+// Repeat charges the person has said aren't subscriptions. Keyed by the
+// detector's key (shop + first amount), kept on the device and in backups.
+export async function getHiddenSubscriptions() {
+  return load(KEYS.hiddenSubscriptions, [])
+}
+
+export async function setSubscriptionHidden(key, hidden) {
+  const list = new Set(load(KEYS.hiddenSubscriptions, []))
+  if (hidden) list.add(key)
+  else list.delete(key)
+  save(KEYS.hiddenSubscriptions, [...list])
+  return [...list]
+}
+
+// --- Savings goals ----------------------------------------------------
+// A savings card can carry a goal: a target and the date it's needed by.
+// Stored as { target: cents, by: 'YYYY-MM-DD' }; null removes it.
+export async function setBalanceGoal(accountId, goal) {
+  const accounts = loadBalancesRaw()
+  const account = accounts.find((a) => a.id === accountId)
+  if (!account) return null
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(goal?.by || '')
+  if (goal && validDate && account.type === 'debt') {
+    // A debt's goal is paying it off: target 0 by a date. Remembering where it
+    // started lets the ring show how much of it is gone.
+    const startValue = account.goal?.startValue ?? (latestEntry(account)?.value || 0)
+    account.goal = { target: 0, by: goal.by, startValue }
+  } else if (goal && goal.target > 0 && validDate) {
+    const tripSlug = goal.tripSlug !== undefined ? goal.tripSlug : account.goal?.tripSlug
+    account.goal = { target: toCents(goal.target), by: goal.by, ...(tripSlug ? { tripSlug } : {}) }
+  } else {
+    delete account.goal
+  }
+  save(KEYS.balances, accounts)
+  return toDisplayBalanceAccount(account)
+}
+
+// How a goal is doing. Counts the paydays still to come up to the goal date
+// (the current period counts too while its transfer bill is unpaid), and
+// checks whether the linked transfer bill, paid each of those times, gets
+// there. Without a linked bill it reports what each payday would need.
+export function goalProgress(account, bills, payDay, today = todayLocal()) {
+  if (!account?.goal) return null
+  const current = toCents(latestEntry(account)?.value || 0)
+  const target = toCents(account.goal.target)
+  const bill = (bills || []).find((b) => b.balanceAccountId === account.id)
+  const [ty, tm, td] = today.split('-').map(Number)
+  const todayTs = utcDate(ty, tm, td).getTime()
+  const [by, bm, bd] = account.goal.by.split('-').map(Number)
+  const byTs = utcDate(by, bm, bd).getTime()
+
+  let paydaysLeft = 0
+  let key = currentPeriodKey(payDay, today)
+  for (let guard = 0; guard < 240; guard++, key = shiftMonthPrefix(key, 1)) {
+    const startTs = periodBounds(key, payDay).start.getTime()
+    if (startTs > byTs) break
+    if (bill && !billAppliesTo(bill, key)) continue
+    const pending = startTs > todayTs || (bill && !bill.payments?.[key])
+    if (pending) paydaysLeft++
+  }
+
+  const isDebt = account.type === 'debt'
+  // Savings count up to the target; a debt counts down to it (zero). Interest
+  // isn't modelled, so a debt's figure is what's owed now, paid down evenly.
+  const remaining = isDebt ? Math.max(0, current - target) : Math.max(0, target - current)
+  const perPayday = bill ? toCents(bill.amount) : 0
+  const neededPerPayday = paydaysLeft > 0 ? Math.ceil(remaining / paydaysLeft) : remaining
+  const reached = isDebt ? current <= target : current >= target
+  const onTrack = reached || (paydaysLeft > 0 && perPayday * paydaysLeft >= remaining)
+  const start = isDebt ? toCents(account.goal.startValue ?? 0) : 0
+  const fraction = isDebt
+    ? start > 0
+      ? Math.min(1, Math.max(0, (start - current) / start))
+      : reached
+        ? 1
+        : 0
+    : target > 0
+      ? Math.min(1, current / target)
+      : 0
+  return {
+    kind: isDebt ? 'debt' : 'savings',
+    remaining: fromCents(remaining),
+    current: fromCents(current),
+    target: fromCents(target),
+    by: account.goal.by,
+    fraction,
+    paydaysLeft,
+    perPayday: fromCents(perPayday),
+    neededPerPayday: fromCents(neededPerPayday),
+    hasBill: Boolean(bill),
+    reached,
+    onTrack
+  }
+}
+
 // --- Summaries -------------------------------------------------------
 // All internal arithmetic here runs in integer cents; only the final
 // numbers handed back to the UI are converted to decimal, so summing
 // dozens of transactions can't accumulate float rounding drift.
+
+// Money in filed under a spending category (see getMonthSummary).
+const isRefundIn = (categories) => {
+  const spending = new Set((categories || []).filter((c) => c.kind !== 'income').map((c) => c.id))
+  return (t) => t.type === 'income' && spending.has(t.categoryId)
+}
 
 export async function getMonthSummary(monthPrefix, payDayOverride) {
   const payDay = payDayOverride ?? (await getPayDay())
@@ -899,18 +2036,38 @@ export async function getMonthSummary(monthPrefix, payDayOverride) {
 
   const excluded = excludedCategoryIds(categories)
   const counted = (t) => !excluded.has(t.categoryId)
+  // a limit set for this period only (payday plan) replaces the usual one
+  const overrides = load(KEYS.periodLimits, {})[periodKey] || {}
+  const baseBudget = (c) => (c.id in overrides ? overrides[c.id] : c.monthlyBudget)
 
-  const spentCents = inMonth.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
-  const incomeCents = inMonth.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
+  // Money in under a spending category is a refund or someone's share paid
+  // back (a refunded order, family's part of a trip): it comes off that
+  // category's spending, and off the period's spending, instead of counting
+  // as income. Income minus spending stays the same either way.
+  const refund = isRefundIn(categories)
+  const spentCents =
+    inMonth.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0) -
+    inMonth.filter((t) => counted(t) && refund(t)).reduce((sum, t) => sum + t.amount, 0)
+  const incomeCents = inMonth.filter((t) => counted(t) && t.type === 'income' && !refund(t)).reduce((sum, t) => sum + t.amount, 0)
 
+  // a category can't go below nothing spent, even when more came back
   const catSpentInCents = (list, categoryId) =>
-    list.filter((t) => counted(t) && t.type === 'expense' && t.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0)
+    Math.max(
+      0,
+      list
+        .filter((t) => counted(t) && t.categoryId === categoryId && (t.type === 'expense' || refund(t)))
+        .reduce((sum, t) => sum + (t.type === 'expense' ? t.amount : -t.amount), 0)
+    )
+
+  const catReceivedInCents = (list, categoryId) =>
+    list.filter((t) => counted(t) && t.type === 'income' && t.categoryId === categoryId).reduce((sum, t) => sum + t.amount, 0)
 
   // Rollover: a category can carry an underspent amount from last month
   // into this month's effective budget, one month back only.
   const effectiveBudgetCents = (c) => {
-    if (c.monthlyBudget == null) return null
-    if (!c.rollover) return c.monthlyBudget
+    const base = baseBudget(c)
+    if (base == null) return null
+    if (!c.rollover || c.id in overrides) return base
     const prevSpentCents = catSpentInCents(inPrevMonth, c.id)
     const leftover = Math.max(0, c.monthlyBudget - prevSpentCents)
     return c.monthlyBudget + leftover
@@ -918,7 +2075,7 @@ export async function getMonthSummary(monthPrefix, payDayOverride) {
 
   // An excluded category's budget has nothing to be spent against, so it must
   // not inflate the overall budget figure either.
-  const budgeted = categories.filter((c) => c.kind !== 'income' && c.monthlyBudget != null && !excluded.has(c.id))
+  const budgeted = categories.filter((c) => c.kind !== 'income' && baseBudget(c) != null && !excluded.has(c.id))
   const budgetCents = budgeted.length
     ? budgeted.reduce((sum, c) => sum + effectiveBudgetCents(c), 0)
     : incomeCents
@@ -933,7 +2090,8 @@ export async function getMonthSummary(monthPrefix, payDayOverride) {
       const effBudgetCents = effectiveBudgetCents(c)
       return {
         ...c,
-        monthlyBudget: c.monthlyBudget == null ? null : fromCents(c.monthlyBudget),
+        monthlyBudget: baseBudget(c) == null ? null : fromCents(baseBudget(c)),
+        ...(c.id in overrides ? { periodOnly: true, usualBudget: c.monthlyBudget == null ? null : fromCents(c.monthlyBudget) } : {}),
         spent: fromCents(catSpentCents),
         prevSpent: fromCents(prevSpentCents),
         effectiveBudget: effBudgetCents == null ? null : fromCents(effBudgetCents),
@@ -946,12 +2104,31 @@ export async function getMonthSummary(monthPrefix, payDayOverride) {
     .filter((c) => !c.archived || c._spentCents > 0)
     .map(({ _spentCents, ...rest }) => rest)
 
+  // Where the money came from, mirroring byCategory. Income has no budget or
+  // rollover, so a category is just itself plus what it brought in — this
+  // period and last, for the same comparison the expense rows show.
+  const byIncomeCategory = categories
+    .filter((c) => c.kind === 'income' && !excluded.has(c.id))
+    .map((c) => {
+      const receivedCents = catReceivedInCents(inMonth, c.id)
+      return {
+        ...c,
+        received: fromCents(receivedCents),
+        prevReceived: fromCents(catReceivedInCents(inPrevMonth, c.id)),
+        _receivedCents: receivedCents
+      }
+    })
+    .filter((c) => !c.archived || c._receivedCents > 0)
+    .sort((a, b) => b._receivedCents - a._receivedCents)
+    .map(({ _receivedCents, ...rest }) => rest)
+
   return {
     spent: fromCents(spentCents),
     income: fromCents(incomeCents),
     budget: fromCents(budgetCents),
     left: fromCents(incomeCents - spentCents),
-    byCategory
+    byCategory,
+    byIncomeCategory
   }
 }
 
@@ -961,16 +2138,19 @@ export async function getRecentMonthTotals(monthPrefix, count = 3, payDayOverrid
   const payDay = payDayOverride ?? (await getPayDay())
   const periodKey = monthPrefix || currentPeriodKey(payDay)
   const transactions = loadTransactionsRaw()
-  const excluded = excludedCategoryIds(loadCategoriesRaw())
+  const categories = loadCategoriesRaw()
+  const excluded = excludedCategoryIds(categories)
   const counted = (t) => !excluded.has(t.categoryId)
+  const refund = isRefundIn(categories)
   const months = []
   for (let i = count - 1; i >= 0; i--) {
     months.push(shiftMonthPrefix(periodKey, -i))
   }
   return months.map((m) => {
     const inThisPeriod = transactions.filter((t) => inPeriod(t.date, m, payDay))
-    const totalCents = inThisPeriod.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
-    const incomeCents = inThisPeriod.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
+    const refundCents = inThisPeriod.filter((t) => counted(t) && refund(t)).reduce((sum, t) => sum + t.amount, 0)
+    const totalCents = inThisPeriod.filter((t) => counted(t) && t.type === 'expense').reduce((sum, t) => sum + t.amount, 0) - refundCents
+    const incomeCents = inThisPeriod.filter((t) => counted(t) && t.type === 'income').reduce((sum, t) => sum + t.amount, 0) - refundCents
     return { month: m, total: fromCents(totalCents), income: fromCents(incomeCents) }
   })
 }
@@ -986,7 +2166,19 @@ function loadBalancesRaw() {
 }
 
 function toDisplayBalanceAccount(a) {
-  return { ...a, entries: a.entries.map((e) => ({ ...e, value: fromCents(e.value) })) }
+  return {
+    ...a,
+    entries: a.entries.map((e) => ({ ...e, value: fromCents(e.value) })),
+    ...(a.goal
+      ? {
+          goal: {
+            ...a.goal,
+            target: fromCents(a.goal.target),
+            ...(a.goal.startValue != null ? { startValue: fromCents(a.goal.startValue) } : {})
+          }
+        }
+      : {})
+  }
 }
 
 export async function getBalances() {
@@ -1034,7 +2226,7 @@ export async function deleteBalanceAccount(accountId) {
 function sortedEntries(account) {
   return account.entries
     .map((e, i) => ({ ...e, _i: i }))
-    .sort((a, b) => new Date(b.date) - new Date(a.date) || b._i - a._i)
+    .sort((a, b) => byDateDesc(a.date, b.date) || b._i - a._i)
 }
 
 export function latestEntry(account) {

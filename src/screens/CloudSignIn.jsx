@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react'
+import { cloud } from '../cloud/index.js'
+import { isNativeApp } from '../deviceStore.js'
+import { t as translate, tf } from '../i18n.js'
+
+// Sign in, create an account, reset a password, and the questions that come
+// right after signing in (upload this device's data, keep which copy, lock
+// again after a reset). Renders before the rest of the app on the website,
+// and inside Settings → Account and sync on the phone. Reads only
+// localStorage and i18n, so it works before App and AppContext exist.
+const lang = () => {
+  try {
+    return JSON.parse(localStorage.getItem('ft_language') || '"en"') || 'en'
+  } catch {
+    return 'en'
+  }
+}
+const count = (key) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(v) ? v.length : 0
+  } catch {
+    return 0
+  }
+}
+const fmt = (n) => Number(n).toLocaleString()
+
+// Supabase and the browser report problems in their own words; say them in Gild's.
+export function friendlyError(err, t) {
+  const msg = String(err?.message || err || '')
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return t('errCantReach')
+  if (/invalid login credentials/i.test(msg)) return t('errWrongLogin')
+  if (/email not confirmed/i.test(msg)) return t('errNotConfirmed')
+  if (/already registered|already been registered/i.test(msg)) return t('errAlreadyRegistered')
+  if (/rate limit|too many/i.test(msg)) return t('errTooMany')
+  return msg
+}
+
+export default function CloudSignIn({ onDone, inline = false }) {
+  const language = lang()
+  const t = (k) => translate(language, k)
+  const [mode, setMode] = useState(cloud.status.recovery ? 'newPassword' : 'signin')
+  const [email, setEmail] = useState(cloud.status.email || '')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [counts, setCounts] = useState(null)
+  // The emailed reset link signs in for one purpose: choosing a new password.
+  useEffect(() => cloud.subscribe((s) => s.recovery && setMode('newPassword')), [])
+
+  const act = (fn) => async (e) => {
+    e?.preventDefault?.()
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (err) {
+      setError(friendlyError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const afterSignIn = (res) => {
+    if (res.next === 'done') return onDone?.()
+    setCounts(res)
+    setMode(res.next === 'relock' && !res.localCount ? 'relockNoData' : res.next)
+  }
+
+  const signIn = act(async () => afterSignIn(await cloud.signIn(email.trim(), password)))
+  const signUp = act(async () => {
+    if (password.length < 8) throw new Error(t('passwordHint'))
+    const res = await cloud.signUp(email.trim(), password)
+    if (res.confirmEmail) setMode('confirm')
+    else afterSignIn(res)
+  })
+  const sendReset = act(async () => {
+    await cloud.sendPasswordReset(email.trim())
+    setMode('resetSent')
+  })
+  const saveNew = act(async () => {
+    if (password.length < 8) throw new Error(t('passwordHint'))
+    await cloud.setNewPassword(password)
+    setMode('newPasswordDone')
+  })
+  const upload = act(async () => {
+    await cloud.uploadThisDevice()
+    onDone?.()
+  })
+  const keepAccount = act(async () => {
+    await cloud.useAccountData()
+    onDone?.()
+  })
+  const relock = act(async () => {
+    await cloud.relockWithThisDevice(password)
+    onDone?.()
+  })
+
+  const shell = (children) =>
+    inline ? (
+      <div className="screen">{children}</div>
+    ) : (
+      <div className="app-shell">
+        <main className="app-main cloud-gate">
+          <div className="screen">{children}</div>
+        </main>
+      </div>
+    )
+
+  const fieldEmail = (
+    <>
+      <label className="field-label" htmlFor="cloud-email">{t('email')}</label>
+      <input id="cloud-email" type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+    </>
+  )
+  const fieldPassword = (label, autoComplete) => (
+    <>
+      <label className="field-label" htmlFor="cloud-password">{label}</label>
+      <input id="cloud-password" type="password" autoComplete={autoComplete} value={password} onChange={(e) => setPassword(e.target.value)} required />
+    </>
+  )
+  const errorLine = error && <p className="error-text" role="alert" style={{ margin: '-4px 0 12px' }}>{error}</p>
+  const mark = !inline && (
+    <>
+      <p className="cloud-word">GILD</p>
+      <p className="engraved" style={{ textAlign: 'center', marginTop: -6 }}>{t('cloudTagline')}</p>
+    </>
+  )
+  const privacy = (
+    <div className="cloud-note">
+      <i className="ti ti-lock" aria-hidden="true"></i>
+      <p>{t('cloudPrivacyNote')}</p>
+    </div>
+  )
+
+  if (mode === 'upload')
+    return shell(
+      <div className="card">
+        <div className="row gap" style={{ alignItems: 'flex-start' }}>
+          <div className="icon-badge"><i className="ti ti-cloud-upload" style={{ color: 'var(--gold)' }} aria-hidden="true"></i></div>
+          <div style={{ flex: 1 }}>
+            <p className="row-title" style={{ fontSize: 16 }}>{isNativeApp ? t('uploadTitlePhone') : t('uploadTitleWeb')}</p>
+            <p className="row-sub" style={{ marginTop: 4 }}>{t('uploadSub')}</p>
+          </div>
+        </div>
+        <div className="cloud-counts">
+          <div><b>{fmt(count('ft_transactions'))}</b><span>{t('countTransactions')}</span></div>
+          <div><b>{fmt(count('ft_bills'))}</b><span>{t('countBills')}</span></div>
+          <div><b>{fmt(count('ft_balances'))}</b><span>{t('countBalances')}</span></div>
+        </div>
+        <p className="cloud-small" style={{ margin: '8px 0 16px' }}>{t('uploadNote')}</p>
+        {errorLine}
+        <button type="button" className="primary-button" onClick={upload} disabled={busy}>{busy ? t('working') : t('uploadButton')}</button>
+        <button type="button" className="secondary-button cloud-full" onClick={() => onDone?.({ skipped: true })} disabled={busy}>{t('notNow')}</button>
+      </div>
+    )
+
+  if (mode === 'choose')
+    return shell(
+      <div className="card">
+        <p className="row-title" style={{ fontSize: 16 }}>{t('chooseTitle')}</p>
+        <p className="row-sub" style={{ margin: '4px 0 16px' }}>{tf(language, 'chooseSub', { local: fmt(counts?.localCount || 0), remote: fmt(counts?.remoteCount || 0) })}</p>
+        {errorLine}
+        <button type="button" className="primary-button" onClick={keepAccount} disabled={busy}>{busy ? t('working') : t('keepAccount')}</button>
+        <button type="button" className="secondary-button cloud-full" onClick={upload} disabled={busy}>{t('keepDevice')}</button>
+      </div>
+    )
+
+  if (mode === 'relock' || mode === 'relockNoData')
+    return shell(
+      <div className="card">
+        <p className="row-title" style={{ fontSize: 16 }}>{t('relockTitle')}</p>
+        <p className="row-sub" style={{ margin: '4px 0 16px' }}>{mode === 'relock' ? t('relockSub') : t('relockNoData')}</p>
+        {errorLine}
+        {mode === 'relock' && (
+          <button type="button" className="primary-button" onClick={relock} disabled={busy}>{busy ? t('working') : t('relockButton')}</button>
+        )}
+        <button type="button" className="secondary-button cloud-full" onClick={act(async () => { await cloud.signOut(); setMode('signin') })} disabled={busy}>{t('backToSignIn')}</button>
+      </div>
+    )
+
+  if (mode === 'confirm' || mode === 'resetSent' || mode === 'newPasswordDone')
+    return shell(
+      <>
+        {mark}
+        <div className="card">
+          <p className="row-sub" style={{ fontSize: 14, margin: '0 0 16px' }}>
+            {mode === 'confirm' ? t('confirmEmailSent') : mode === 'resetSent' ? t('resetSent') : t('newPasswordDone')}
+          </p>
+          <button type="button" className="secondary-button cloud-full" style={{ marginTop: 0 }} onClick={() => { setPassword(''); setMode('signin') }}>{t('backToSignIn')}</button>
+        </div>
+      </>
+    )
+
+  if (mode === 'forgot')
+    return shell(
+      <>
+        {mark}
+        <form className="card" onSubmit={sendReset}>
+          {fieldEmail}
+          {errorLine}
+          <button type="submit" className="primary-button" disabled={busy}>{busy ? t('working') : t('sendResetLink')}</button>
+          <div className="cloud-links"><button type="button" className="cloud-link" onClick={() => setMode('signin')}>{t('backToSignIn')}</button></div>
+        </form>
+      </>
+    )
+
+  if (mode === 'newPassword')
+    return shell(
+      <>
+        {mark}
+        <form className="card" onSubmit={saveNew}>
+          <p className="row-title" style={{ fontSize: 16, marginBottom: 12 }}>{t('newPasswordTitle')}</p>
+          {fieldPassword(t('newPassword'), 'new-password')}
+          <p className="cloud-small" style={{ margin: '-6px 0 14px' }}>{t('passwordHint')}</p>
+          {errorLine}
+          <button type="submit" className="primary-button" disabled={busy}>{busy ? t('working') : t('saveNewPassword')}</button>
+        </form>
+      </>
+    )
+
+  const signingUp = mode === 'signup'
+  return shell(
+    <>
+      {mark}
+      <form className="card" onSubmit={signingUp ? signUp : signIn}>
+        {fieldEmail}
+        {fieldPassword(t('password'), signingUp ? 'new-password' : 'current-password')}
+        {signingUp && <p className="cloud-small" style={{ margin: '-6px 0 14px' }}>{t('passwordHint')}</p>}
+        {errorLine}
+        <button type="submit" className="primary-button" disabled={busy}>
+          {busy ? t('working') : signingUp ? t('createAccount') : t('signIn')}
+        </button>
+        <div className="cloud-links">
+          <button type="button" className="cloud-link" onClick={() => { setError(''); setMode(signingUp ? 'signin' : 'signup') }}>
+            {signingUp ? t('haveAccount') : t('createAccount')}
+          </button>
+          {!signingUp && (
+            <button type="button" className="cloud-link is-quiet" onClick={() => { setError(''); setMode('forgot') }}>{t('forgotPassword')}</button>
+          )}
+        </div>
+      </form>
+      {privacy}
+    </>
+  )
+}

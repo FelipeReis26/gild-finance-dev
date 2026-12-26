@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppProvider } from './context/AppContext.jsx'
 import NavBar from './components/NavBar.jsx'
 import Dashboard from './screens/Dashboard.jsx'
@@ -6,88 +6,262 @@ import AddTransaction from './screens/AddTransaction.jsx'
 import Transactions from './screens/Transactions.jsx'
 import Bills from './screens/Bills.jsx'
 import AddBill from './screens/AddBill.jsx'
-import ScanImport from './screens/ScanImport.jsx'
-import Settings from './screens/Settings.jsx'
 import Balances from './screens/Balances.jsx'
+import Subscriptions from './screens/Subscriptions.jsx'
+import PaydayPlan from './screens/PaydayPlan.jsx'
+import TripDetail from './screens/TripDetail.jsx'
 import UndoToast from './components/UndoToast.jsx'
 import NoticeToast from './components/NoticeToast.jsx'
 import Lock from './screens/Lock.jsx'
 import Onboarding from './screens/Onboarding.jsx'
 import AddToHomeScreenBanner from './screens/AddToHomeScreenBanner.jsx'
-import MobileGuard from './screens/MobileGuard.jsx'
 import { getPasscode, isFirstRun } from './db.js'
 import { useEdgeSwipeBack } from './useSwipe.js'
+import { isNativeApp } from './deviceStore.js'
+import { t as translate } from './i18n.js'
+import { useApp } from './context/AppContext.jsx'
+import { useDesktop } from './useDesktop.js'
+import DeskDialog from './components/DeskDialog.jsx'
 
-function isMobileDevice() {
-  const uaMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
-  const smallViewport = window.innerWidth <= 700
-  return uaMobile || smallViewport
+// Scan (with its text reader) and Settings (with statement import) are the
+// heaviest screens, so they load the first time they're opened.
+const ScanImport = lazy(() => import('./screens/ScanImport.jsx'))
+const Settings = lazy(() => import('./screens/Settings.jsx'))
+
+const RELOCK_AFTER_MS = 60 * 1000
+
+// In a browser, opening a form or another screen adds a history entry, so
+// the browser's back button (and a mouse's back button) does what the
+// app's own back does instead of leaving the site. The iPhone app has no
+// browser history and keeps its edge swipe.
+const WEB_HISTORY = !isNativeApp && typeof window !== 'undefined' && !!window.history?.pushState
+
+// App sits above AppProvider, so it reads the language the same way the
+// provider stores it.
+function storedLanguage() {
+  try {
+    return JSON.parse(localStorage.getItem('ft_language')) || 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+function scrollToY(y) {
+  window.scrollTo({ top: y, left: 0, behavior: 'instant' })
+}
+
+// Desktop page title for the screens that don't draw their own header.
+const TITLE_KEYS = { subscriptions: 'navSubscriptions', scan: 'navScan', settings: 'navSettings' }
+function DeskTitle({ tab }) {
+  const { t } = useApp()
+  if (!TITLE_KEYS[tab]) return null
+  return (
+    <div className="dk-top">
+      <h1 className="dk-title">{t(TITLE_KEYS[tab])}</h1>
+    </div>
+  )
+}
+
+function CancelBar({ onCancel }) {
+  const { t } = useApp()
+  return (
+    <button type="button" className="close-overlay" onClick={onCancel}>
+      {t('cancel')}
+    </button>
+  )
 }
 
 export default function App() {
   const [tab, setTab] = useState('dashboard')
   const [navStack, setNavStack] = useState(['dashboard'])
-  const [overlay, setOverlay] = useState(null) // 'addTransaction' | 'addBill' | null
+  const [overlay, setOverlay] = useState(null) // 'addTransaction' | 'addBill' | 'plan' | 'trip' | null
+  const [tripSlug, setTripSlug] = useState(null) // which trip the 'trip' overlay shows
   const [editingTx, setEditingTx] = useState(null)
   const [editingBill, setEditingBill] = useState(null)
   const [categoryDrillDown, setCategoryDrillDown] = useState(null)
   const [locked, setLocked] = useState(null) // null = checking, true/false after
   const [needsOnboarding, setNeedsOnboarding] = useState(null)
   const [settingsInitialView, setSettingsInitialView] = useState(null)
-  const [bypassGuard, setBypassGuard] = useState(false)
+  const desktop = useDesktop()
 
   useEffect(() => {
     getPasscode().then((code) => setLocked(!!code))
     isFirstRun().then(setNeedsOnboarding)
   }, [])
 
+  // The passcode used to be asked only on a cold start, and an iPhone mostly
+  // resumes the app instead. Away for a minute or more locks it again; a
+  // quick look at the bank app and back doesn't.
+  useEffect(() => {
+    let hiddenAt = null
+    const onVisibility = async () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now()
+        return
+      }
+      if (hiddenAt && Date.now() - hiddenAt >= RELOCK_AFTER_MS && (await getPasscode())) setLocked(true)
+      hiddenAt = null
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // History entries this session has pushed; see WEB_HISTORY.
+  const depth = useRef(0)
+  const ignorePops = useRef(0)
+  function pushEntry() {
+    if (!WEB_HISTORY) return
+    depth.current += 1
+    window.history.pushState({ ...(window.history.state || {}), gild: depth.current }, '')
+  }
+  // The app closed something itself, so its entry goes too.
+  function dropEntry() {
+    if (!WEB_HISTORY || depth.current === 0) return
+    ignorePops.current += 1
+    window.history.back()
+  }
+
+  // Anything typed into an open form. Cancel asks before throwing it away.
+  const dirty = useRef(false)
+  // Where the screen underneath was scrolled to when a form opened.
+  const savedScroll = useRef(0)
+
+  function openOverlay(name) {
+    savedScroll.current = window.scrollY
+    dirty.current = false
+    setOverlay(name)
+    pushEntry()
+  }
+
   function openEditTransaction(tx) {
     setEditingTx(tx)
-    setOverlay('addTransaction')
+    openOverlay('addTransaction')
   }
 
   function openEditBill(bill) {
     setEditingBill(bill)
-    setOverlay('addBill')
+    openOverlay('addBill')
   }
 
-  function closeOverlay() {
+  function clearOverlay() {
+    dirty.current = false
     setOverlay(null)
     setEditingTx(null)
     setEditingBill(null)
   }
 
+  // Saved, deleted or otherwise finished: close without asking.
+  function closeOverlay() {
+    clearOverlay()
+    dropEntry()
+  }
+
+  function confirmDiscard() {
+    return !dirty.current || window.confirm(translate(storedLanguage(), 'discardChanges'))
+  }
+
+  // Cancel, Escape, back: ask first if something was typed.
+  function cancelOverlay() {
+    if (!confirmDiscard()) return
+    closeOverlay()
+  }
+
+  function goToTab(nextTab) {
+    if (navStack[navStack.length - 1] !== nextTab) {
+      setNavStack([...navStack, nextTab])
+      pushEntry()
+    }
+    setTab(nextTab)
+  }
+
   function openCategory(categoryId) {
     setCategoryDrillDown(categoryId)
-    setTab('transactions')
-    setNavStack((s) => (s[s.length - 1] === 'transactions' ? s : [...s, 'transactions']))
+    goToTab('transactions')
   }
 
   function handleTabChange(nextTab) {
     setCategoryDrillDown(null)
     setSettingsInitialView(null)
-    setNavStack((s) => (s[s.length - 1] === nextTab ? s : [...s, nextTab]))
-    setTab(nextTab)
+    goToTab(nextTab)
   }
 
-  function goBack() {
+  // One step back, once any history entry for it is already gone.
+  function stepBack() {
     if (overlay) {
-      closeOverlay()
+      if (!confirmDiscard()) {
+        pushEntry() // stay, and put back the entry the browser just took
+        return
+      }
+      clearOverlay()
       return
     }
-    setNavStack((s) => {
-      if (s.length <= 1) return s
-      const next = s.slice(0, -1)
-      setTab(next[next.length - 1])
-      return next
-    })
+    if (navStack.length <= 1) return
+    const next = navStack.slice(0, -1)
+    setNavStack(next)
+    setTab(next[next.length - 1])
   }
+
+  // The edge swipe. In a browser it goes through history so the two agree.
+  function goBack() {
+    if (WEB_HISTORY && depth.current > 0) window.history.back()
+    else if (overlay) cancelOverlay()
+    else stepBack()
+  }
+
+  const stepBackRef = useRef(stepBack)
+  stepBackRef.current = stepBack
+  const cancelRef = useRef(cancelOverlay)
+  cancelRef.current = cancelOverlay
+
+  useEffect(() => {
+    if (!WEB_HISTORY) return
+    window.history.replaceState({ ...(window.history.state || {}), gild: 0 }, '')
+    const onPop = (e) => {
+      const was = depth.current
+      const now = typeof e.state?.gild === 'number' ? e.state.gild : 0
+      depth.current = now
+      if (ignorePops.current > 0) {
+        ignorePops.current -= 1
+        return
+      }
+      if (now < was) stepBackRef.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Escape closes an open form, the same as Cancel.
+  useEffect(() => {
+    if (!overlay) return
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) cancelRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [overlay])
+
+  // A form opens at the top; closing it puts you back where you were.
+  // Another screen always opens at the top.
+  const prevOverlay = useRef(null)
+  // On desktop the screen stays put under the dialog, so nothing moves; the
+  // page behind just stops scrolling while it's open.
+  useLayoutEffect(() => {
+    if (desktop) {
+      document.documentElement.classList.toggle('dk-locked', !!overlay)
+    } else if (overlay && !prevOverlay.current) scrollToY(0)
+    else if (!overlay && prevOverlay.current) scrollToY(savedScroll.current)
+    prevOverlay.current = overlay
+  }, [overlay, desktop])
+  const firstTab = useRef(true)
+  useLayoutEffect(() => {
+    if (firstTab.current) {
+      firstTab.current = false
+      return
+    }
+    scrollToY(0)
+  }, [tab])
 
   const edgeSwipe = useEdgeSwipeBack(goBack)
-
-  if (!bypassGuard && !isMobileDevice()) {
-    return <MobileGuard onContinue={() => setBypassGuard(true)} />
-  }
 
   if (locked === null || needsOnboarding === null) return null
   if (locked) return <Lock onUnlock={() => setLocked(false)} />
@@ -107,50 +281,94 @@ export default function App() {
       </>
     )
 
-  return (
-    <AppProvider>
-      <AddToHomeScreenBanner />
-      <div className="app-shell" {...edgeSwipe}>
-        <main className="app-main">
+  const overlayEl = (
+    <>
           {overlay === 'addTransaction' && (
             <AddTransaction
+              dialog={desktop}
+              onCancel={cancelOverlay}
               prefill={editingTx}
               editingId={editingTx?.id}
               onDone={closeOverlay}
               onScan={() => {
-                closeOverlay()
-                handleTabChange('scan')
+                // The form's history entry becomes Scan's, rather than
+                // going back and forward again.
+                clearOverlay()
+                setCategoryDrillDown(null)
+                if (navStack[navStack.length - 1] !== 'scan') setNavStack([...navStack, 'scan'])
+                else dropEntry()
+                setTab('scan')
               }}
             />
           )}
+          {overlay === 'plan' && <PaydayPlan onDone={closeOverlay} />}
+          {overlay === 'trip' && <TripDetail slug={tripSlug} />}
           {overlay === 'addBill' && (
             <AddBill prefill={editingBill} editingId={editingBill?.id} onDone={closeOverlay} />
           )}
+    </>
+  )
+  // On desktop the screen underneath stays drawn.
+  const showScreen = !overlay || desktop
 
-          {!overlay && tab === 'dashboard' && (
-            <Dashboard onAddTransaction={() => setOverlay('addTransaction')} onSelectCategory={openCategory} />
+  return (
+    <AppProvider>
+      <AddToHomeScreenBanner />
+      <div className={desktop ? 'app-shell is-desktop' : 'app-shell'} {...edgeSwipe}>
+        <main
+          className="app-main"
+          data-tab={tab}
+          onInput={() => {
+            if (overlay) dirty.current = true
+          }}
+        >
+          {!desktop && overlayEl}
+          {desktop && overlay && (
+            <DeskDialog onCancel={cancelOverlay} wide={overlay === 'plan' || overlay === 'trip'}>
+              {overlayEl}
+            </DeskDialog>
           )}
-          {!overlay && tab === 'transactions' && (
-            <Transactions
-              onEditTransaction={openEditTransaction}
-              initialCategory={categoryDrillDown}
-              initialScope={categoryDrillDown ? 'month' : 'all'}
+          {desktop && <DeskTitle tab={tab} />}
+
+          {showScreen && tab === 'dashboard' && (
+            <Dashboard
+              onAddTransaction={() => openOverlay('addTransaction')}
+              onSelectCategory={openCategory}
+              onNavigate={handleTabChange}
+              onPlan={() => openOverlay('plan')}
+              onOpenTrip={(slug) => {
+                setTripSlug(slug)
+                openOverlay('trip')
+              }}
             />
           )}
-          {!overlay && tab === 'bills' && (
-            <Bills onAddBill={() => setOverlay('addBill')} onEditBill={openEditBill} />
+          {/* Activity stays mounted under a form, so its search, filters and
+              place in the list are still there when you come back. */}
+          {tab === 'transactions' && (
+            <div hidden={!showScreen}>
+              <Transactions
+                key={categoryDrillDown || 'all'}
+                onEditTransaction={openEditTransaction}
+                initialCategory={categoryDrillDown}
+                initialScope={categoryDrillDown ? 'month' : 'all'}
+              />
+            </div>
           )}
-          {!overlay && tab === 'scan' && <ScanImport onConfirmed={() => setTab('dashboard')} />}
-          {!overlay && tab === 'settings' && <Settings initialView={settingsInitialView} />}
-          {!overlay && tab === 'balances' && <Balances />}
+          {showScreen && tab === 'bills' && (
+            <Bills onAddBill={() => openOverlay('addBill')} onEditBill={openEditBill} onPlan={() => openOverlay('plan')} />
+          )}
+          <Suspense fallback={null}>
+            {showScreen && tab === 'scan' && <ScanImport onConfirmed={() => setTab('dashboard')} />}
+            {showScreen && tab === 'settings' && <Settings initialView={settingsInitialView} />}
+          </Suspense>
+          {showScreen && tab === 'balances' && <Balances />}
+          {showScreen && tab === 'subscriptions' && <Subscriptions />}
         </main>
 
-        {!overlay && <NavBar active={tab} onChange={handleTabChange} />}
-        {overlay && (
-          <button className="close-overlay" onClick={closeOverlay}>
-            Cancel
-          </button>
+        {(!overlay || desktop) && (
+          <NavBar active={tab} onChange={handleTabChange} desktop={desktop} onAdd={() => openOverlay('addTransaction')} />
         )}
+        {overlay && !desktop && <CancelBar onCancel={cancelOverlay} />}
         <UndoToast />
         <NoticeToast />
       </div>

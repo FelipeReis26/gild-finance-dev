@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db.js'
-import { languageOptions, localeFor } from '../i18n.js'
+import { languageOptions, localeFor, parseAmount } from '../i18n.js'
 import { t as translate } from '../i18n.js'
 
 const STEPS = ['welcome', 'money', 'categories', 'income', 'finish']
@@ -29,6 +29,8 @@ export default function Onboarding({ onDone }) {
         : { type: 'day', day: payDay }
 
   useEffect(() => {
+    // A language picked before a reload is still the one shown.
+    db.getLanguage().then((saved) => saved && setLang(saved))
     db.getCategories().then((cats) => {
       const expense = cats.filter((c) => c.kind !== 'income')
       setCategories(expense)
@@ -48,19 +50,23 @@ export default function Onboarding({ onDone }) {
     setStep((s) => Math.max(0, s - 1))
   }
 
+  const [finishing, setFinishing] = useState(false)
   async function finish(goToImport) {
+    if (finishing) return
+    setFinishing(true)
     await db.setCurrency(db.currencyOptions?.find?.((c) => c.code === currencyCode) || { code: currencyCode, symbol: '€' })
     await db.setPayDay(payRule)
     for (const c of categories) {
       if (!kept[c.id]) await db.deleteCategory(c.id)
     }
-    if (!incomeSkipped && incomeAmount && !isNaN(parseFloat(incomeAmount))) {
+    const income = parseAmount(incomeAmount, lang)
+    if (!incomeSkipped && income > 0) {
       await db.addTransaction({
-        amount: parseFloat(incomeAmount),
+        amount: income,
         type: 'income',
         categoryId: 'wages',
         date: db.todayLocalDate(),
-        note: 'First income'
+        note: t('obFirstIncome')
       })
     }
     await db.completeOnboarding()
@@ -78,10 +84,10 @@ export default function Onboarding({ onDone }) {
           {STEPS[step] === 'welcome' && (
             <div className="card">
               <p className="section-title" style={{ textAlign: 'center', marginBottom: 6 }}>
-                Welcome to Gild
+                {t('obWelcome')}
               </p>
               <p className="muted" style={{ textAlign: 'center', marginBottom: 20 }}>
-                Let's set a few things up. This only takes a minute.
+                {t('obWelcomeSub')}
               </p>
               <label className="field-label">{t('language')}</label>
               <div className="stack">
@@ -153,9 +159,9 @@ export default function Onboarding({ onDone }) {
 
           {STEPS[step] === 'categories' && (
             <div className="card">
-              <p className="section-title" style={{ marginBottom: 6 }}>Categories</p>
+              <p className="section-title" style={{ marginBottom: 6 }}>{t('categories')}</p>
               <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
-                Untick anything you don't need, you can always add more later.
+                {t('obCategoriesSub')}
               </p>
               <div className="stack">
                 {categories.map((c) => (
@@ -180,14 +186,15 @@ export default function Onboarding({ onDone }) {
 
           {STEPS[step] === 'income' && (
             <div className="card">
-              <p className="section-title" style={{ marginBottom: 6 }}>Your income</p>
+              <p className="section-title" style={{ marginBottom: 6 }}>{t('obIncome')}</p>
               <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>
-                Optional — add your typical income now, or skip and add it later.
+                {t('obIncomeSub')}
               </p>
               <label className="field-label">{t('amount')}</label>
               <input
                 className="amount-input"
-                type="number"
+                type="text"
+                autoComplete="off"
                 inputMode="decimal"
                 placeholder="0.00"
                 value={incomeAmount}
@@ -206,43 +213,46 @@ export default function Onboarding({ onDone }) {
                   next()
                 }}
               >
-                Skip for now
+                {t('obSkip')}
               </button>
             </div>
           )}
 
           {STEPS[step] === 'finish' && (
             <div className="card">
-              <p className="section-title" style={{ marginBottom: 6 }}>All set</p>
+              <p className="section-title" style={{ marginBottom: 6 }}>{t('obAllSet')}</p>
               <p className="muted" style={{ marginBottom: 20, fontSize: 13 }}>
-                Start fresh, or import transactions from a bank statement or screenshots right away.
+                {t('obAllSetSub')}
               </p>
-              <button type="button" className="primary-button" onClick={() => finish(true)}>
-                Import transactions now
+              <button type="button" className="primary-button" disabled={finishing} onClick={() => finish(true)}>
+                {t('obImportNow')}
               </button>
               <button
                 type="button"
                 className="secondary-button"
                 style={{ width: '100%', marginTop: 10 }}
+                disabled={finishing}
                 onClick={() => finish(false)}
               >
-                Start fresh
+                {t('obStartFresh')}
               </button>
             </div>
           )}
 
-          {STEPS[step] !== 'finish' && (
-            <div className="row gap">
-              {step > 0 && (
-                <button type="button" className="secondary-button" onClick={back}>
-                  {t('back')}
-                </button>
-              )}
+          {/* The last step keeps Back, so a wrong pay day or category can
+              still be fixed before anything is saved. */}
+          <div className="row gap">
+            {step > 0 && (
+              <button type="button" className="secondary-button" onClick={back} disabled={finishing}>
+                {t('back')}
+              </button>
+            )}
+            {STEPS[step] !== 'finish' && (
               <button type="button" className="primary-button" onClick={next}>
                 {t('next')}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </main>
     </div>

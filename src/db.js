@@ -447,8 +447,11 @@ export async function isFirstRun() {
   // The schema-version flag gets set by the money migration on every
   // load, including a genuinely fresh install with nothing to convert,
   // so it doesn't count as evidence of prior real use.
+  // The language is saved the moment it's picked on onboarding's first
+  // step, so it isn't evidence either: counting it skipped the rest of
+  // onboarding after a reload.
   const anyExisting = Object.values(KEYS)
-    .filter((k) => k !== KEYS.schemaVersion)
+    .filter((k) => k !== KEYS.schemaVersion && k !== KEYS.language)
     .some((k) => localStorage.getItem(k) !== null)
   if (anyExisting) return false
   return true
@@ -1286,7 +1289,10 @@ export async function addBill({ name, amount, categoryId, dueDay }) {
     amount: toCents(amount),
     categoryId,
     dueDay: Math.min(31, Math.max(1, parseInt(dueDay, 10) || 1)),
-    payments: {}
+    payments: {},
+    // A bill added today starts this pay period; without this it read as
+    // unpaid in every period before it existed.
+    startPeriod: currentPeriodKey(await getPayDay())
   }
   list.push(record)
   save(KEYS.bills, list)
@@ -1633,9 +1639,11 @@ export async function getPlanState(periodKey) {
   return load(KEYS.plans, {})[periodKey] || null
 }
 
-export async function setPlanState(periodKey, status) {
+// `extra` carries what the plan itself needs back next time it opens: the
+// income typed in (used while the period's wages haven't arrived yet).
+export async function setPlanState(periodKey, status, extra = {}) {
   const all = load(KEYS.plans, {})
-  all[periodKey] = { status, at: new Date().toISOString() }
+  all[periodKey] = { ...extra, status, at: new Date().toISOString() }
   save(KEYS.plans, all)
   return all[periodKey]
 }

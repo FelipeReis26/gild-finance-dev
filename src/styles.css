@@ -1694,3 +1694,832 @@ input[type='date'] {
 .sync-dot.is-offline .sync-dot-mark, .sync-dot.is-error .sync-dot-mark, .sync-dot.is-locked .sync-dot-mark { background: var(--danger); }
 @keyframes sync-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .sync-dot.is-syncing .sync-dot-mark { animation: none; } }
+
+/* ===================================================================
+   Desktop layout, from 1024px wide (useDesktop adds .is-desktop).
+   A fixed sidebar, a 12-column grid capped at 1200px, tables for
+   Activity and Bills, and forms as dialogs over the screen. Narrower
+   windows and every phone keep the layout above, untouched.
+   =================================================================== */
+
+/* Wrappers the desktop dialog lays out side by side; on the phone they
+   don't exist as boxes. */
+.form-pair,
+.form-cell {
+  display: contents;
+}
+
+.app-shell.is-desktop {
+  max-width: none;
+  margin: 0;
+  display: block;
+}
+.is-desktop .app-main {
+  margin-left: 248px;
+  padding: 28px 40px 64px;
+}
+.is-desktop .app-main > * {
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.is-desktop .app-main[data-tab='settings'] > *,
+.is-desktop .app-main[data-tab='subscriptions'] > *,
+.is-desktop .app-main[data-tab='scan'] > * {
+  max-width: 760px;
+}
+.is-desktop .app-main > .dk-layer {
+  max-width: none;
+}
+.is-desktop .screen {
+  gap: 20px;
+}
+
+/* Desktop scrollbars: thin and dark. The phone shows none. */
+html:has(.is-desktop)::-webkit-scrollbar { width: 10px; }
+html:has(.is-desktop)::-webkit-scrollbar-track { background: var(--bg); }
+html:has(.is-desktop)::-webkit-scrollbar-thumb { background: rgba(237, 235, 228, 0.2); border-radius: 999px; border: 2px solid var(--bg); }
+html:has(.is-desktop)::-webkit-scrollbar-thumb:hover { background: rgba(237, 235, 228, 0.32); }
+@supports (-moz-appearance: none) {
+  html:has(.is-desktop) { scrollbar-width: thin; scrollbar-color: rgba(237, 235, 228, 0.24) var(--bg); }
+}
+html.dk-locked {
+  overflow: hidden;
+}
+
+/* --- sidebar --- */
+.dk-side {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 248px;
+  z-index: 10;
+  background: var(--plate);
+  border-right: 1px solid var(--rule-soft);
+  padding: 26px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.dk-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 4px 16px 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.dk-brand .wordmark {
+  font-size: 20px;
+}
+.dk-brand .sync-dot {
+  margin-left: 0;
+}
+.dk-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.dk-side .drawer-item {
+  min-height: 44px;
+  font-size: 15px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.dk-side .drawer-item i {
+  font-size: 19px;
+}
+.dk-side .drawer-item:hover {
+  background: var(--plate-2);
+  color: var(--ink);
+}
+.dk-side .drawer-item-active:hover {
+  background: rgba(201, 169, 106, 0.16);
+  color: var(--gold);
+}
+.dk-add {
+  height: 48px;
+  margin-top: 12px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+/* --- page header --- */
+.dk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+}
+.is-desktop .app-main > .dk-top {
+  margin-bottom: 20px;
+}
+.dk-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.dk-period {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dk-period span {
+  min-width: 150px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.is-desktop .period-row {
+  display: none;
+}
+.dk-inline-btn {
+  flex: none;
+  width: auto;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
+}
+
+/* hover states, desktop only (a phone has no hover) */
+.is-desktop .mini-button,
+.is-desktop .secondary-button,
+.is-desktop .chip {
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.is-desktop .mini-button:hover,
+.is-desktop .secondary-button:hover,
+.dk-layer .mini-button:hover,
+.dk-layer .secondary-button:hover {
+  background: var(--plate-hover);
+  border-color: rgba(237, 235, 228, 0.16);
+}
+.is-desktop .chip:hover {
+  background: var(--plate-hover);
+  border-color: rgba(237, 235, 228, 0.2);
+}
+.is-desktop .chip-active:hover {
+  background: rgba(201, 169, 106, 0.18);
+  border-color: var(--gold);
+}
+.dk-link {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  min-height: 32px;
+  font-family: var(--ui);
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dk-link:hover {
+  color: var(--gold-light);
+}
+
+/* --- dashboard grid --- */
+.dk-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.dk-grid .span-5 { grid-column: span 5; }
+.dk-grid .span-6 { grid-column: span 6; }
+.dk-grid .span-7 { grid-column: span 7; }
+.dk-grid .span-12 { grid-column: span 12; }
+.dk-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.dk-dial-pane {
+  padding: 22px;
+}
+.dk-dial-pane .stat-grid {
+  margin-top: 18px;
+}
+.dk-pane-card {
+  padding: 20px 22px;
+  min-width: 0;
+}
+.dk-pane-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: -6px 0 8px;
+}
+.dk-pane-h p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+/* inside a pane, cards lose their own frame */
+.dk-pane-card > .card,
+.dk-pane-card .free-accounts {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}
+.dk-pane-card > .card + .card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.dk-pane-card .free-accounts + .card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 6px;
+}
+.dk-pane-card .free-acct {
+  font-size: 14px;
+  padding: 11px 0;
+}
+.dk-pane-card .subdials {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.dk-pane-card .subdial {
+  max-width: none;
+  background: var(--plate-2);
+  box-shadow: none;
+  padding: 14px 8px;
+  transition: background-color 0.15s ease;
+}
+.dk-pane-card .subdial:hover {
+  background: var(--plate-hover);
+}
+.dk-goals .goal-card {
+  padding: 12px 0;
+}
+.dk-goals .goal-card + .goal-card {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 14px;
+  margin-top: 2px;
+}
+.dk-goals .goal-card svg {
+  width: 58px;
+  height: 58px;
+  flex-basis: 58px;
+}
+.dk-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dk-insights-toggle {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dk-categories > .section-title {
+  margin-top: 0;
+}
+.dk-categories .ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.dk-categories .disclosure {
+  margin-top: 12px;
+}
+
+/* --- totals tiles (Bills, Balances) --- */
+.dk-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.dk-tile {
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  box-shadow: inset 0 1px 0 var(--plate-inset);
+  border-radius: 16px;
+  padding: 14px 18px;
+  min-width: 0;
+}
+.dk-tile .l {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.dk-tile .v {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dk-tile-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dk-tile-split > div {
+  min-width: 0;
+}
+
+/* --- tables (Activity, Bills) --- */
+.dk-pane {
+  background: var(--plate);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--plate-inset);
+  padding: 20px 22px;
+  min-width: 0;
+}
+.dk-pane-table {
+  padding: 16px 8px 6px;
+}
+.dk-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  table-layout: fixed;
+}
+.dk-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.dk-table td {
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dk-table .r {
+  text-align: right;
+}
+.dk-table .c-date { width: 130px; }
+.dk-table .c-cat { width: 220px; }
+.dk-table .c-acct { width: 170px; }
+.dk-table .c-amt { width: 130px; }
+.dk-table .c-act { width: 112px; }
+.dk-table .c-bdate { width: 170px; }
+.dk-table .c-status { width: 130px; }
+.dk-table .c-bact { width: 170px; }
+.dk-row {
+  cursor: pointer;
+}
+.dk-row td {
+  transition: background-color 0.12s ease;
+}
+.dk-row:hover td {
+  background: var(--plate-2);
+}
+/* The gold edge on the hovered row is from the approved desktop mock: it
+   marks a square table row, not a rounded card, so it stays. */
+.dk-row:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+.dk-table .dim {
+  color: var(--ink-2);
+}
+.dk-table .small {
+  font-size: 12px;
+}
+.dk-table .nowrap,
+.dk-note {
+  white-space: nowrap;
+}
+.dk-amt {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dk-cat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dk-cat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-ic {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  font-size: 15px;
+}
+.dk-ic.is-lg {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 19px;
+}
+.dk-row-actions,
+.dk-row-btns {
+  display: inline-flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.dk-row-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.dk-row:hover .dk-row-actions,
+.dk-row:focus-within .dk-row-actions {
+  opacity: 1;
+}
+.dk-row-actions .mini-button,
+.dk-row-btns .mini-button {
+  height: 34px;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+}
+.dk-tag {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.dk-tag.is-paid {
+  border-color: rgba(169, 201, 164, 0.4);
+  color: var(--credit);
+}
+.dk-tag.is-over {
+  border-color: rgba(219, 114, 100, 0.45);
+  color: var(--danger-text);
+}
+.dk-actions-end {
+  display: flex;
+  justify-content: flex-end;
+}
+.dk-wide-btn {
+  width: 220px;
+  height: 46px;
+  font-size: 12px;
+}
+
+/* --- activity toolbar --- */
+.dk-activity {
+  gap: 16px;
+}
+.dk-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.dk-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.dk-search i {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.dk-search input {
+  margin: 0;
+  padding-left: 40px;
+}
+.dk-toolbar .segmented {
+  width: 260px;
+  flex: none;
+  margin: 0;
+}
+.dk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dk-chips .chip {
+  flex: none;
+}
+.dk-sumbar {
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--plate-2);
+  border: 1px solid var(--rule-soft);
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.dk-sumbar b {
+  margin-left: 6px;
+  font-size: 15px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.dk-clear {
+  margin-left: auto;
+  border: none;
+  background: none;
+  min-height: 32px;
+  font-family: var(--ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold-light);
+  cursor: pointer;
+}
+
+/* --- balances --- */
+.dk-bal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.dk-bal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dk-bal-head .row-title {
+  font-size: 15px;
+}
+.dk-bal-val {
+  margin: 14px 0 4px;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dk-spark {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-top: 10px;
+}
+.dk-bal-controls > .row .mini-button:last-child {
+  margin-left: auto;
+}
+
+/* --- dialog --- */
+.dk-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+.dk-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 6, 8, 0.66);
+  backdrop-filter: blur(2px);
+  animation: dk-fade 0.16s ease-out;
+}
+.dk-dialog {
+  position: relative;
+  width: 560px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--plate);
+  border: 1px solid var(--rule-soft);
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  padding: 22px 24px 20px;
+  animation: dk-rise 0.18s ease-out;
+}
+.dk-dialog.is-wide {
+  width: 720px;
+}
+@keyframes dk-fade {
+  from { opacity: 0; }
+}
+@keyframes dk-rise {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-scrim,
+  .dk-dialog { animation: none; }
+}
+.dk-dialog-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 1;
+}
+.dk-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.dk-hint kbd {
+  font-family: var(--ui);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 5px;
+  color: var(--ink-2);
+}
+.dk-x {
+  background: none;
+  border-color: transparent;
+}
+.dk-dialog-title {
+  margin: 4px 0 14px;
+}
+/* the screen-sized forms, flattened into the dialog */
+.dk-dialog > .screen {
+  gap: 14px;
+}
+.dk-dialog > .screen > .row.between:first-child {
+  min-height: 36px;
+  padding-right: 150px;
+}
+.dk-dialog .card {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+.dk-dialog .amount-input {
+  font-size: 30px;
+  height: 60px;
+}
+.dk-dialog .category-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.dk-dialog .category-grid .category-chip {
+  min-height: 40px;
+  font-size: 13px;
+}
+.tx-form.is-dialog .form-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.tx-form.is-dialog .form-cell {
+  display: block;
+  min-width: 0;
+}
+.dialog-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-soft);
+}
+.dialog-btns {
+  display: flex;
+  gap: 10px;
+}
+.dialog-btns .secondary-button {
+  flex: none;
+  width: 120px;
+  height: 46px;
+  min-height: 46px;
+}
+.dialog-btns .primary-button {
+  width: 170px;
+  height: 46px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+.dialog-danger,
+.dialog-quiet {
+  background: none;
+  border-color: transparent;
+  padding: 0 6px;
+}
+.dialog-danger {
+  color: var(--danger-text);
+}
+.dialog-quiet {
+  color: var(--ink-2);
+}
+
+/* Dashboard prompts on desktop: the question on the left, its field or
+   buttons on the right, instead of a field stretched across 1,100px. */
+.is-desktop .balance-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.is-desktop .balance-prompt > .row {
+  flex: 1;
+  min-width: 0;
+}
+.is-desktop .balance-prompt-field {
+  width: 380px;
+  flex: none;
+  margin-top: 0;
+}
+.dk-dash > .card,
+.dk-dash > .apple-pay-card {
+  margin: 0;
+}
+.dk-table td:last-child {
+  text-overflow: clip;
+}
+/* cards side by side are the same height, actions along the bottom */
+.dk-bal-grid {
+  align-items: stretch;
+}
+.dk-bal-card {
+  display: flex;
+  flex-direction: column;
+}
+.dk-bal-controls {
+  margin-top: auto;
+  padding-top: 16px;
+}
+/* the pay plan's total and Save stay at the bottom of the dialog */
+.dk-dialog .plan-footer {
+  position: sticky;
+  bottom: -20px;
+  max-width: none;
+  margin: 0 -24px -20px;
+  padding: 16px 24px 20px;
+  background: linear-gradient(transparent, var(--plate) 16%);
+}
+.dk-dialog .screen {
+  padding-bottom: 0;
+}
+/* a narrow desktop window: the Account column goes (it's in the edit
+   dialog) so the note keeps some room, and the page margins tighten */
+@media (max-width: 1179px) {
+  .is-desktop .app-main {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .dk-table .c-acct {
+    display: none;
+  }
+  .dk-table .c-date { width: 112px; }
+  .dk-table .c-cat { width: 190px; }
+  .dk-table .c-amt { width: 112px; }
+  .dk-table td,
+  .dk-table th {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .dk-table .c-bdate { width: 150px; }
+  .dk-table .c-status { width: 110px; }
+  .dk-table .c-bact { width: 160px; }
+}
+.dk-dial-pane .dial-wrap {
+  width: 100%;
+  max-width: 296px;
+  height: auto;
+  aspect-ratio: 1;
+}
+@media (max-width: 1179px) {
+  .dk-grid .span-5,
+  .dk-grid .span-7 {
+    grid-column: span 6;
+  }
+  .dk-dial-pane .stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .dk-pane-card .subdials {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

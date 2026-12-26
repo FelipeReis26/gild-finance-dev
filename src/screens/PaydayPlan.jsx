@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { planOverview, setPlanState, currentPeriodKey, periodLabel, getPeriodLimits, setPeriodLimit } from '../db.js'
+import { planOverview, getPlanState, setPlanState, currentPeriodKey, periodLabel, getPeriodLimits, setPeriodLimit } from '../db.js'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 
 // The payday plan: one screen that splits the pay across bills, what's set
@@ -29,6 +29,15 @@ export default function PaydayPlan({ onDone }) {
   const [saving, setSaving] = useState(false)
   // limits ticked "just this period": category id → true
   const [once, setOnce] = useState({})
+  // The income typed into a saved plan comes back, until the period's real
+  // wages are in (then the real figure is the one to plan with).
+  useEffect(() => {
+    if (!plan.incomeIsEstimate) return
+    getPlanState(periodKey).then((saved) => {
+      if (saved?.income != null) setIncome(String(saved.income))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   useEffect(() => {
     getPeriodLimits(periodKey).then((existing) => {
       if (!Object.keys(existing).length) return
@@ -65,7 +74,7 @@ export default function PaydayPlan({ onDone }) {
         if (v !== c.monthlyBudget) await editCategory(c.id, { monthlyBudget: v })
       }
     }
-    await setPlanState(periodKey, 'saved')
+    await setPlanState(periodKey, 'saved', { income: num(income) })
     onDone?.()
   }
 

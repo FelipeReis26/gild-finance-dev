@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import BreakdownRing from '../components/BreakdownRing.jsx'
 import ApplePayCard from '../components/ApplePayCard.jsx'
 import { useSwipe } from '../useSwipe.js'
+import { useDesktop } from '../useDesktop.js'
+import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
 import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i18n.js'
 import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
 
 const DAY_MS = 86400000
 
-export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onOpenTrip }) {
+export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onOpenTrip, onNavigate }) {
   const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, accounts, transactions, bills, balances, categories, tripsy, t } =
     useApp()
   const swipe = useSwipe({ onSwipeLeft: () => changeMonth(1), onSwipeRight: () => changeMonth(-1) })
-  const [showInsights, setShowInsights] = useState(false)
+  const desktop = useDesktop()
+  // Desktop has the room, so the spending and income rings start open there.
+  const [showInsights, setShowInsights] = useState(desktop)
   const [showUnused, setShowUnused] = useState(false)
+  const categoriesRef = useRef(null)
   // Payday card: the first three days of a period, until planned or put off.
   const [planState, setPlanStateLocal] = useState(undefined)
   const nowKey = currentPeriodKey(payDay)
@@ -96,61 +101,49 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
     .map((c) => ({ id: c.id, name: c.name, accent: c.accent, value: c.received }))
   const hasIncome = incomeRows.length > 0
 
-  return (
-    <div className="screen" {...swipe}>
-      <div className="period-row">
-        <p className="period-label">{periodLabel}</p>
-        <div className="period-nav">
-          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
-            <i className="ti ti-chevron-left" aria-hidden="true"></i>
-          </button>
-          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
-            <i className="ti ti-chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
-
-      <ApplePayCard />
-
-      {isCurrent && dayIndex <= 3 && planState === null && onPlan && (
-        <div className="card plan-prompt">
-          <div className="row gap" style={{ alignItems: 'flex-start' }}>
-            <div className="icon-badge">
-              <i className="ti ti-calendar-dollar" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
-            </div>
-            <div style={{ flex: 1 }}>
-              <p className="row-title" style={{ fontSize: 15 }}>{t('planPromptTitle')}</p>
-              <p className="row-sub" style={{ marginTop: 3 }}>{t('planPromptSub')}</p>
-              <div className="row gap" style={{ marginTop: 12 }}>
-                <button type="button" className="mini-button is-gold" onClick={onPlan}>
-                  {t('planIt')}
-                </button>
-                <button
-                  type="button"
-                  className="mini-button"
-                  onClick={async () => setPlanStateLocal(await setPlanState(nowKey, 'dismissed'))}
-                >
-                  {t('notNow')}
-                </button>
+  // The pieces of the screen, drawn once and arranged per layout: one
+  // column on the phone, a grid on desktop.
+  const freeAccounts = useFree ? (
+              <div className="card free-accounts">
+                {fup.accounts.map((r) => (
+                  <div className={`free-acct ${r.stale ? 'is-stale' : ''}`} key={r.id}>
+                    <span>
+                      {r.name}
+                      <span className="free-acct-when">
+                        {r.missing
+                          ? t('noBalanceYet')
+                          : r.isCash
+                            ? t('fromYourEntries')
+                            : r.ageDays === 0
+                              ? t('today').toLowerCase()
+                              : r.stale
+                                ? tf(language, 'daysOld', { n: r.ageDays })
+                                : shortDate(r.checkedAt)}
+                      </span>
+                    </span>
+                    <span className="free-acct-value">{r.missing ? '–' : money(r.balance, 2)}</span>
+                  </div>
+                ))}
+                <div className="free-pay">
+                  <div>
+                    <p className="row-title">{t('thisPayVsPeriod')}</p>
+                    <p className="row-sub">
+                      {tf(language, 'payLineSub', { in: money(safe.income), spent: money(safe.spent), due: money(safe.billsDue + safe.setAside) })}
+                    </p>
+                    {fup.saved > 0 && (
+                      <p className="row-sub" style={{ color: 'var(--credit)', marginTop: 2 }}>
+                        {tf(language, 'savedThisPay', { amount: money(fup.saved) })}
+                      </p>
+                    )}
+                  </div>
+                  <span className="free-acct-value" style={{ color: safe.safe < 0 ? 'var(--danger-text)' : 'var(--credit)' }}>
+                    {safe.safe < 0 ? '−' : '+'}
+                    {money(Math.abs(safe.safe))}
+                  </span>
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {fup?.stale && (
-        <BalancePrompt
-          key={fup.stale.id}
-          row={fup.stale}
-          account={accounts.find((a) => a.id === fup.stale.id)}
-          money={(v) => money(v, 2)}
-          shortDate={shortDate}
-          language={language}
-          t={t}
-        />
-      )}
-
-      <div className="hero">
+  ) : null
+  const dialWrap = (
         <div className="dial-wrap" role="img" aria-label={dialLabel}>
           <svg className="dial" viewBox="0 0 296 296" aria-hidden="true" key={selectedMonth}>
             {/* Engine turning: tight concentric rings crossed by radial spokes,
@@ -258,7 +251,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </div>
           )}
         </div>
-
+  )
+  const stats = (
+    <>
           {useFree ? (
             <>
               <div className="stat-grid">
@@ -275,44 +270,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                   </span>
                 ))}
               </div>
-              <div className="card free-accounts">
-                {fup.accounts.map((r) => (
-                  <div className={`free-acct ${r.stale ? 'is-stale' : ''}`} key={r.id}>
-                    <span>
-                      {r.name}
-                      <span className="free-acct-when">
-                        {r.missing
-                          ? t('noBalanceYet')
-                          : r.isCash
-                            ? t('fromYourEntries')
-                            : r.ageDays === 0
-                              ? t('today').toLowerCase()
-                              : r.stale
-                                ? tf(language, 'daysOld', { n: r.ageDays })
-                                : shortDate(r.checkedAt)}
-                      </span>
-                    </span>
-                    <span className="free-acct-value">{r.missing ? '–' : money(r.balance, 2)}</span>
-                  </div>
-                ))}
-                <div className="free-pay">
-                  <div>
-                    <p className="row-title">{t('thisPayVsPeriod')}</p>
-                    <p className="row-sub">
-                      {tf(language, 'payLineSub', { in: money(safe.income), spent: money(safe.spent), due: money(safe.billsDue + safe.setAside) })}
-                    </p>
-                    {fup.saved > 0 && (
-                      <p className="row-sub" style={{ color: 'var(--credit)', marginTop: 2 }}>
-                        {tf(language, 'savedThisPay', { amount: money(fup.saved) })}
-                      </p>
-                    )}
-                  </div>
-                  <span className="free-acct-value" style={{ color: safe.safe < 0 ? 'var(--danger-text)' : 'var(--credit)' }}>
-                    {safe.safe < 0 ? '−' : '+'}
-                    {money(Math.abs(safe.safe))}
-                  </span>
-                </div>
-              </div>
+              {!desktop && freeAccounts}
             </>
           ) : safe ? (
             <div className="stat-grid">
@@ -345,9 +303,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </span>
           </div>
           )}
-      </div>
-
-      {goals.map(({ account: a, p }) => {
+    </>
+  )
+  const goalCards = goals.map(({ account: a, p }) => {
         const r = 26
         const circ = 2 * Math.PI * r
         const byLabel = new Date(p.by + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
@@ -419,14 +377,13 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </div>
           </div>
         )
-      })}
-
-      {(() => {
+      })
+  const subdials = (() => {
         // Complications: the three most-consumed budgets as chronograph subdials.
         const subs = activeCats
           .filter((c) => c.monthlyBudget != null && c.effectiveBudget > 0)
           .sort((a, b) => b.spent / b.effectiveBudget - a.spent / a.effectiveBudget)
-          .slice(0, 3)
+          .slice(0, desktop ? 4 : 3)
         if (!subs.length) return null
         const r = 26
         const circ = 2 * Math.PI * r
@@ -482,11 +439,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             })}
           </div>
         )
-      })()}
-
-      {/* One figure per tracked account. A single combined balance could never
-          match either bank statement, so each account reconciles on its own. */}
-      {accounts
+      })()
+  const accountCards = accounts
         .map((a) => accountBalance(a, transactions, accounts))
         .filter(Boolean)
         .map((rb) => (
@@ -510,26 +464,10 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               · {rb.counted} {t('cashCounted')}
             </p>
           </div>
-        ))}
-
-      <button type="button" className="primary-button" onClick={onAddTransaction}>
-        <i className="ti ti-plus" aria-hidden="true"></i> {t('addTransaction')}
-      </button>
-
-      {(monthTrend.length > 1 || hasSpend) && (
-        <>
-          <button
-            type="button"
-            className="disclosure"
-            aria-expanded={showInsights}
-            onClick={() => setShowInsights((v) => !v)}
-          >
-            <span>{t('insights')}</span>
-            <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
-          </button>
-
-          {showInsights && monthTrend.length > 1 && (
-            <div className="card" role="group" aria-label={t('spendTrend')}>
+        ))
+  const trendCard =
+    monthTrend.length > 1 ? (
+<div className="card" role="group" aria-label={t('spendTrend')}>
               <div className="row between" style={{ marginBottom: 12 }}>
                 <p className="section-title" style={{ margin: 0 }}>
                   {t('spendTrend')}
@@ -583,10 +521,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 })}
               </div>
             </div>
-          )}
-
-          {showInsights && hasSpend && (
-            <div className="card">
+    ) : null
+  const spendRing = hasSpend ? (
+<div className="card">
               <BreakdownRing
                 title={t('categoryBreakdown')}
                 rows={summary.byCategory
@@ -597,12 +534,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 t={t}
               />
             </div>
-          )}
-
-          {/* Where the money came from. Same instrument as the spend ring, so
-              the two read as a pair rather than two different charts. */}
-          {showInsights && hasIncome && (
-            <div className="card">
+  ) : null
+  const incomeRing = hasIncome ? (
+<div className="card">
               <BreakdownRing
                 title={t('incomeBreakdown')}
                 rows={incomeRows}
@@ -610,10 +544,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 t={t}
               />
             </div>
-          )}
-        </>
-      )}
-
+  ) : null
+  const categoryList = (
+    <>
       <p className="section-title">{t('categories')}</p>
 
       <div className="ledger">
@@ -644,6 +577,181 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           )}
         </>
       )}
+    </>
+  )
+  const promptCards = (
+    <>
+      <ApplePayCard />
+
+      {isCurrent && dayIndex <= 3 && planState === null && onPlan && (
+        <div className="card plan-prompt">
+          <div className="row gap" style={{ alignItems: 'flex-start' }}>
+            <div className="icon-badge">
+              <i className="ti ti-calendar-dollar" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
+            </div>
+            <div style={{ flex: 1 }}>
+              <p className="row-title" style={{ fontSize: 15 }}>{t('planPromptTitle')}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>{t('planPromptSub')}</p>
+              <div className="row gap" style={{ marginTop: 12 }}>
+                <button type="button" className="mini-button is-gold" onClick={onPlan}>
+                  {t('planIt')}
+                </button>
+                <button
+                  type="button"
+                  className="mini-button"
+                  onClick={async () => setPlanStateLocal(await setPlanState(nowKey, 'dismissed'))}
+                >
+                  {t('notNow')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {fup?.stale && (
+        <BalancePrompt
+          key={fup.stale.id}
+          row={fup.stale}
+          account={accounts.find((a) => a.id === fup.stale.id)}
+          money={(v) => money(v, 2)}
+          shortDate={shortDate}
+          language={language}
+          t={t}
+        />
+      )}
+    </>
+  )
+
+  if (desktop) {
+    // Two columns that fill independently, so a tall one leaves no gap in
+    // the other: the dial, goals and running totals on the left; accounts,
+    // budgets and the trend on the right. Categories run across the bottom.
+    const pane = (title, link, body, extra = '') => (
+      <section className={`card dk-pane-card ${extra}`}>
+        <div className="dk-pane-h">
+          <p>{title}</p>
+          {link}
+        </div>
+        {body}
+      </section>
+    )
+    const rightAccounts = freeAccounts || (accountCards.length > 0 ? accountCards : null)
+    const leftTotals = freeAccounts && accountCards.length > 0 ? accountCards : null
+    return (
+      <div className="screen dk-dash">
+        <PageHead title={t('navDashboard')}>
+          <PeriodNav />
+        </PageHead>
+        {promptCards}
+        <div className="dk-grid">
+          <div className="span-5 dk-col">
+            <section className="card dk-dial-pane">
+              <div className="hero">
+                {dialWrap}
+                {stats}
+              </div>
+            </section>
+            {goalCards.length > 0 && pane(t('dkGoals'), null, goalCards, 'dk-goals')}
+            {leftTotals && pane(t('dkRunningTotals'), null, leftTotals)}
+          </div>
+          <div className="span-7 dk-col">
+            {rightAccounts &&
+              pane(
+                t('accounts'),
+                onNavigate && (
+                  <button type="button" className="dk-link" onClick={() => onNavigate('balances')}>
+                    {t('navBalances')}
+                  </button>
+                ),
+                rightAccounts
+              )}
+            {subdials &&
+              pane(
+                t('dkBudgets'),
+                <button type="button" className="dk-link" onClick={() => categoriesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+                  {t('dkAllCategories')}
+                </button>,
+                subdials
+              )}
+            {trendCard && (
+              <div className="dk-trend">
+                {trendCard}
+                {(spendRing || incomeRing) && (
+                  <button type="button" className="dk-link dk-insights-toggle" aria-expanded={showInsights} onClick={() => setShowInsights((v) => !v)}>
+                    {t('insights')} <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+                  </button>
+                )}
+              </div>
+            )}
+            {(showInsights || !trendCard) && spendRing}
+            {(showInsights || !trendCard) && incomeRing}
+          </div>
+          <section className="card dk-pane-card dk-categories span-12" ref={categoriesRef}>
+            {categoryList}
+          </section>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="screen" {...swipe}>
+      <div className="period-row">
+        <p className="period-label">{periodLabel}</p>
+        <div className="period-nav">
+          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
+            <i className="ti ti-chevron-left" aria-hidden="true"></i>
+          </button>
+          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
+            <i className="ti ti-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      {promptCards}
+
+      <div className="hero">
+        {dialWrap}
+
+        {stats}
+      </div>
+
+      {goalCards}
+
+      {subdials}
+
+      {/* One figure per tracked account. A single combined balance could never
+          match either bank statement, so each account reconciles on its own. */}
+      {accountCards}
+
+      <button type="button" className="primary-button" onClick={onAddTransaction}>
+        <i className="ti ti-plus" aria-hidden="true"></i> {t('addTransaction')}
+      </button>
+
+      {(monthTrend.length > 1 || hasSpend) && (
+        <>
+          <button
+            type="button"
+            className="disclosure"
+            aria-expanded={showInsights}
+            onClick={() => setShowInsights((v) => !v)}
+          >
+            <span>{t('insights')}</span>
+            <i className={`ti ${showInsights ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+          </button>
+
+          {showInsights && trendCard}
+
+          {showInsights && spendRing}
+
+          {/* Where the money came from. Same instrument as the spend ring, so
+              the two read as a pair rather than two different charts. */}
+          {showInsights && incomeRing}
+        </>
+      )}
+
+      {categoryList}
     </div>
   )
 }

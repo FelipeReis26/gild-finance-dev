@@ -5,6 +5,28 @@ import { pdfLines } from '../pdfText.js'
 import { importStatementRows, anchorFromStatement, anchorCheckedAt } from '../db.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
 
+// The account last used for each kind of statement (bank + product), so a
+// second Avant statement goes where the first one went without asking again.
+// A convenience on this device only, so it isn't synced or backed up.
+const LAST_ACCOUNT_KEY = 'gild-import-accounts'
+const statementKind = (p) => `${p?.bank || ''}|${p?.product || ''}`
+function lastAccountFor(p) {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_ACCOUNT_KEY) || '{}')[statementKind(p)] || ''
+  } catch {
+    return ''
+  }
+}
+function rememberAccountFor(p, accountId) {
+  try {
+    const map = JSON.parse(localStorage.getItem(LAST_ACCOUNT_KEY) || '{}')
+    map[statementKind(p)] = accountId
+    localStorage.setItem(LAST_ACCOUNT_KEY, JSON.stringify(map))
+  } catch {
+    // storage full or blocked: the guess still works
+  }
+}
+
 // Statement import: pick a file, check what Gild found, then add. The file is
 // read on the device; nothing is uploaded, and nothing is saved until Add.
 export default function StatementImport({ onDone, onCancel }) {
@@ -33,7 +55,8 @@ export default function StatementImport({ onDone, onCancel }) {
       if (!p) return setError(t('importUnknownFile'))
       if (!p.rows.length) return setError(t('importEmptyFile'))
       setParsed(p)
-      setAccountId(suggestAccount(p, accounts) || accounts[0]?.id || '')
+      const last = lastAccountFor(p)
+      setAccountId((accounts.some((a) => a.id === last) && last) || suggestAccount(p, accounts) || accounts[0]?.id || '')
     } catch (err) {
       // say what went wrong, so a file that won't read can be reported
       setError(`${t('importCouldNotRead')} (${err?.message || err})`)
@@ -41,17 +64,25 @@ export default function StatementImport({ onDone, onCancel }) {
   }
 
   function check() {
+    rememberAccountFor(parsed, accountId)
     setPrep(prepareImport({ parsed, accountId, transactions, bills, categories, accounts, payDay, currencyCode: currency?.code || 'EUR' }))
     setOverrides({})
   }
 
   async function add() {
     if (busy) return
-    setBusy(true)
     const neutral = (type) => (type === 'income' ? 'other-income' : catById.other ? 'other' : importCategories(categories, 'expense')[0]?.id)
-    const rows = prep.rows
-      .filter((r) => r.status === 'new')
-      .map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
+    const fresh = prep.rows.filter((r) => r.status === 'new')
+    // Rows still on "Choose category" used to be filed under Other without a
+    // word. Now you're told how many, and can go back and pick.
+    const unpicked = fresh.filter((r) => !overrides[r.key] && !r.categoryId)
+    if (unpicked.length > 0) {
+      const name = [...new Set(unpicked.map((r) => catById[neutral(r.type)]?.name).filter(Boolean))].join(' / ')
+      const key = unpicked.length === 1 ? 'importUnpickedConfirmOne' : 'importUnpickedConfirm'
+      if (!window.confirm(tf(language, key, { n: unpicked.length, name }))) return
+    }
+    setBusy(true)
+    const rows = fresh.map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
     const res = await importStatementRows(rows)
     // The statement's closing balance becomes the account's balance, unless
     // the account already has a newer one (an older statement imported late).

@@ -1,6 +1,8 @@
 import { useApp } from '../context/AppContext.jsx'
-import { billDateWithinPeriod, billAppliesTo } from '../db.js'
-import { formatMoney, localeFor } from '../i18n.js'
+import { billDateWithinPeriod, billAppliesTo, todayLocalDate } from '../db.js'
+import { formatMoney, localeFor, tf } from '../i18n.js'
+import { useDesktop } from '../useDesktop.js'
+import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
 
 export default function Bills({ onAddBill, onEditBill, onPlan }) {
   const { bills: allBills, categories, currency, language, selectedMonth, changeMonth, payDay, payBill, unpayBill, removeBill, periodLabel, t } =
@@ -17,6 +19,133 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   const total = bills.reduce((sum, b) => sum + b.amount, 0)
 
   const sorted = [...bills].sort((a, b) => a.dueDay - b.dueDay)
+  const desktop = useDesktop()
+
+  const confirmRemove = (b) => {
+    if (window.confirm(`${t('confirmDeleteBill')} (${b.name})`)) removeBill(b.id)
+  }
+
+  if (desktop) {
+    // Desktop: totals across the top, then one row per bill in date order
+    // within the pay period, with an Overdue tag once its date has passed.
+    const today = todayLocalDate()
+    const rows = bills
+      .map((b) => ({ b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment: b.payments[selectedMonth] }))
+      .sort((x, y) => x.date.localeCompare(y.date))
+    const unpaid = rows.filter((r) => !r.payment)
+    const paidRows = rows.filter((r) => r.payment)
+    const sum = (list) => list.reduce((n, r) => n + r.b.amount, 0)
+    const count = (n) => (n === 1 ? t('dkBillsOne') : tf(language, 'dkBillsN', { n }))
+    return (
+      <div className="screen">
+        <PageHead title={t('navBills')}>
+          <PeriodNav />
+        </PageHead>
+        <div className="dk-totals">
+          <div className="dk-tile">
+            <p className="l">{t('stillDue')}</p>
+            <p className="v">
+              {count(unpaid.length)} · {money(sum(unpaid))}
+            </p>
+          </div>
+          <div className="dk-tile">
+            <p className="l">{t('dkPaidSoFar')}</p>
+            <p className="v">
+              {count(paidRows.length)} · {money(sum(paidRows))}
+            </p>
+          </div>
+          <div className="dk-tile dk-tile-split">
+            <div>
+              <p className="l">{t('dkThisPeriod')}</p>
+              <p className="v">{money(total)}</p>
+            </div>
+            {onPlan && (
+              <button type="button" className="secondary-button dk-inline-btn" onClick={onPlan}>
+                <i className="ti ti-calendar-dollar" aria-hidden="true"></i> {t('dkPlanShort')}
+              </button>
+            )}
+          </div>
+        </div>
+        <section className="dk-pane dk-pane-table">
+          {rows.length === 0 ? (
+            <p className="muted" style={{ padding: '8px 14px' }}>{t('noBillsYet')}</p>
+          ) : (
+            <table className="dk-table">
+              <thead>
+                <tr>
+                  <th>{t('dkBill')}</th>
+                  <th className="c-bdate">{t('date')}</th>
+                  <th className="c-status">{t('dkStatus')}</th>
+                  <th className="r c-amt">{t('amount')}</th>
+                  <th className="c-bact" aria-hidden="true"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ b, date, payment }) => {
+                  const cat = categoryById[b.categoryId]
+                  const late = !payment && date < today
+                  return (
+                    <tr key={b.id} className="dk-row" onClick={() => onEditBill?.(b)}>
+                      <td>
+                        <span className="dk-cat">
+                          <span className="dk-ic" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
+                            <i
+                              className={`ti ${payment ? 'ti-check' : cat?.icon || 'ti-file-invoice'}`}
+                              style={{ color: payment ? 'var(--success)' : late ? 'var(--danger-text)' : cat?.accent }}
+                              aria-hidden="true"
+                            ></i>
+                          </span>
+                          <span className="dk-cat-name">{b.name}</span>
+                        </span>
+                      </td>
+                      <td className="nowrap" style={{ color: late ? 'var(--danger-text)' : 'var(--ink-2)' }}>
+                        {payment
+                          ? tf(language, 'dkPaidOn', { date: shortDate(payment.paidDate) })
+                          : tf(language, late ? 'dkWasDue' : 'dkDueOn', { date: shortDate(date) })}
+                      </td>
+                      <td>
+                        {payment ? (
+                          <span className="dk-tag is-paid">{t('paid')}</span>
+                        ) : late ? (
+                          <span className="dk-tag is-over">{t('dkOverdue')}</span>
+                        ) : (
+                          <span className="dim small">{t('dkNotYet')}</span>
+                        )}
+                      </td>
+                      <td className="r dk-amt" style={payment ? { color: 'var(--ink-3)' } : undefined}>
+                        {money(b.amount)}
+                      </td>
+                      <td className="r" onClick={(e) => e.stopPropagation()}>
+                        <span className="dk-row-btns">
+                          {payment ? (
+                            <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>
+                              {t('undo')}
+                            </button>
+                          ) : (
+                            <button type="button" className="mini-button" onClick={() => payBill(b.id, selectedMonth)}>
+                              {t('markPaid')}
+                            </button>
+                          )}
+                          <button type="button" className="mini-button" onClick={() => confirmRemove(b)} aria-label={t('confirmDeleteBill')}>
+                            <i className="ti ti-trash" aria-hidden="true"></i>
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+        <div className="dk-actions-end">
+          <button type="button" className="primary-button dk-wide-btn" onClick={onAddBill}>
+            <i className="ti ti-plus" aria-hidden="true"></i> {t('addBill')}
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="screen">
@@ -91,11 +220,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                   <button
                     type="button"
                     className="mini-button"
-                    onClick={() => {
-                      if (window.confirm(`${t('confirmDeleteBill')} (${b.name})`)) {
-                        removeBill(b.id)
-                      }
-                    }}
+                    onClick={() => confirmRemove(b)}
                     aria-label={t('confirmDeleteBill')}
                   >
                     <i className="ti ti-trash" aria-hidden="true"></i>

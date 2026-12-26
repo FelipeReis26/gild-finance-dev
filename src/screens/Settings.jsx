@@ -959,7 +959,14 @@ function SecurityScreen({ onBack, t }) {
     <div className="screen">
       <BackButton onBack={onBack} label={t('back')} />
       <p className="section-title">{t('security')}</p>
-      <div className="card">
+      <form
+        className="card"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          handleSet()
+        }}
+      >
         <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
           {t('passcodeNote')}
         </p>
@@ -984,7 +991,7 @@ function SecurityScreen({ onBack, t }) {
 
         {msg && <p className="error-text">{msg}</p>}
 
-        <button type="button" className="primary-button" onClick={handleSet}>
+        <button type="submit" className="primary-button">
           {hasCode ? t('changePasscode') : t('setPasscode')}
         </button>
 
@@ -998,7 +1005,7 @@ function SecurityScreen({ onBack, t }) {
             {t('removePasscode')}
           </button>
         )}
-      </div>
+      </form>
     </div>
   )
 }

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { todayLocalDate, latestEntry, primaryAccountId } from '../db.js'
 import { formatMoney, parseAmount } from '../i18n.js'
 
-export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
+export default function AddTransaction({ prefill, editingId, onDone, onScan, dialog, onCancel }) {
   const {
     categories,
     currency,
@@ -38,13 +38,28 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
   )
 
   useEffect(() => {
-    if (!relevantCategories.some((c) => c.id === categoryId)) {
-      setCategoryId(relevantCategories[0]?.id || '')
+    // Nothing is picked for you: defaulting to the first category filed every
+    // quick entry under Rent. Switching expense/income clears a pick that no
+    // longer applies.
+    if (categoryId && !relevantCategories.some((c) => c.id === categoryId)) {
+      setCategoryId('')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type, categories])
 
+  // Enter pressed twice, or a double tap, saves once.
+  const busy = useRef(false)
   async function handleSave() {
+    if (busy.current) return
+    busy.current = true
+    try {
+      await save()
+    } finally {
+      busy.current = false
+    }
+  }
+
+  async function save() {
     // parseAmount reads "12,50" and "12.50" alike and rounds to cents, so a
     // sub-cent amount (0.004) reads as 0 and is refused here.
     const value = parseAmount(amount, language)
@@ -85,12 +100,20 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
   }
 
   return (
-    <div className="screen">
+    // A form, so Enter (or Go on the phone keyboard) saves.
+    <form
+      className={dialog ? 'screen tx-form is-dialog' : 'screen tx-form'}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        handleSave()
+      }}
+    >
       <div className="row between">
         <p className="section-title" style={{ margin: 0 }}>
           {editingId ? t('editTransaction') : t('addTransaction')}
         </p>
-        {!editingId && onScan && (
+        {!editingId && onScan && !dialog && (
           <button type="button" className="mini-button row gap" style={{ gap: 6 }} onClick={onScan}>
             <i className="ti ti-camera" aria-hidden="true"></i>
             {t('scanInstead')}
@@ -192,6 +215,10 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
           </>
         )}
 
+        {/* Account and date side by side in the desktop dialog; on the phone
+            the wrappers don't exist as boxes (display: contents). */}
+        <div className="form-pair">
+        <div className="form-cell">
         {/* Only when there is more than one account to choose between — a
             single-account setup should not grow an extra field. */}
         {accounts.length > 1 && (
@@ -223,11 +250,15 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
           </>
         )}
 
+        </div>
+        <div className="form-cell">
         <label className="field-label">{t('date')}</label>
         <input type="date" value={date} onChange={(e) => {
           setDate(e.target.value)
           setError('')
         }} />
+        </div>
+        </div>
 
         <label className="field-label">{t('noteOptional')}</label>
         <input
@@ -241,15 +272,41 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan }) {
 
       {error && <p className="error-text" role="alert" style={{ margin: '0 4px' }}>{error}</p>}
 
-      <button type="button" className="primary-button" onClick={handleSave}>
-        {t('saveTransaction')}
-      </button>
+      {dialog ? (
+        <div className="dialog-foot">
+          {editingId ? (
+            <button type="button" className="mini-button dialog-danger" onClick={handleDelete}>
+              <i className="ti ti-trash" aria-hidden="true"></i> {t('deleteTransaction')}
+            </button>
+          ) : onScan ? (
+            <button type="button" className="mini-button dialog-quiet" onClick={onScan}>
+              <i className="ti ti-camera" aria-hidden="true"></i> {t('scanInstead')}
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="dialog-btns">
+            <button type="button" className="secondary-button" onClick={onCancel}>
+              {t('cancel')}
+            </button>
+            <button type="submit" className="primary-button">
+              {t('save')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <button type="submit" className="primary-button">
+            {t('saveTransaction')}
+          </button>
 
-      {editingId && (
-        <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={handleDelete}>
-          {t('deleteTransaction')}
-        </button>
+          {editingId && (
+            <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={handleDelete}>
+              {t('deleteTransaction')}
+            </button>
+          )}
+        </>
       )}
-    </div>
+    </form>
   )
 }

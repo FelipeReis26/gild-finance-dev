@@ -26,6 +26,8 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>GILD uses Face ID to unlock instead of the passcode, if you turn it on.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>GILD uses the camera to photograph receipts so it can read them.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

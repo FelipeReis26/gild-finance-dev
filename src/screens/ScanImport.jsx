@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { findImportDuplicates, getMerchantMap, rememberMerchantCategory, lookupMerchantCategory } from '../db.js'
+import { findImportDuplicates, getMerchantMap, rememberMerchantCategory, lookupMerchantCategory, getShopRules, matchShopRule } from '../db.js'
 import { scanImages, parseReceiptText, learnFromHistory } from '../receipt.js'
 import StatementImport from './StatementImport.jsx'
 import { parseAmount } from '../i18n.js'
@@ -15,11 +15,13 @@ export default function ScanImport({ onConfirmed }) {
   // 'statement' while importing a bank statement instead of scanning
   const [mode, setMode] = useState(null)
 
-  function interpret(rawText, merchantMap, confidence) {
+  function interpret(rawText, merchantMap, confidence, rules) {
     const parsed = parseReceiptText(rawText)
     // What the person filed this shop under before outranks everything,
-    // including the brand table: an explicit correction is a decision.
-    const remembered = lookupMerchantCategory(merchantMap, parsed.merchant)
+    // including the brand table: an explicit correction is a decision. A shop
+    // rule (Settings) first, then the older receipt memory.
+    const remembered =
+      matchShopRule(rules, [parsed.merchant], categories)?.categoryId || lookupMerchantCategory(merchantMap, parsed.merchant)
     // Priority: a recognized brand is definitive; otherwise a strong history
     // match on the merchant name; otherwise the keyword guess. History never
     // overrides a known brand.
@@ -55,8 +57,9 @@ export default function ScanImport({ onConfirmed }) {
     try {
       const scans = await scanImages(chosen, (done, total) => setProgress({ done, total }))
       const merchantMap = await getMerchantMap()
+      const rules = await getShopRules()
       const parsed = scans
-        .map((sc) => interpret(sc.text, merchantMap, sc.confidence))
+        .map((sc) => interpret(sc.text, merchantMap, sc.confidence, rules))
         .filter((r) => r.amount || r.merchant !== 'Unknown merchant')
       if (!parsed.length) {
         setError(t('couldNotRead'))

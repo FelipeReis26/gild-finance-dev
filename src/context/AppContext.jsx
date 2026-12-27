@@ -258,6 +258,42 @@ export function AppProvider({ children }) {
     [refresh]
   )
 
+  // A repeat charge made into a bill: due on the day it last charged, filed
+  // where it was filed, and ticked as paid by this period's charge if that's
+  // already in.
+  const addBillFromCharge = useCallback(
+    async (sub) => {
+      const bill = await db.addBill({
+        name: sub.name,
+        amount: sub.amount,
+        categoryId: sub.categoryId || 'other',
+        dueDay: parseInt(sub.lastDate.slice(8, 10), 10)
+      })
+      const pd = await db.getPayDay()
+      await db.linkBillToCharge(bill.id, sub.transactionIds, db.currentPeriodKey(pd), pd)
+      await refresh()
+      return bill
+    },
+    [refresh]
+  )
+
+  // A payment across several categories (see db.saveSplit).
+  const saveSplit = useCallback(
+    async (anchorId, base, parts) => {
+      await db.saveSplit(anchorId, base, parts)
+      await refresh()
+    },
+    [refresh]
+  )
+
+  const unsplitTransaction = useCallback(
+    async (txId, fields) => {
+      await db.unsplitTransaction(txId, fields)
+      await refresh()
+    },
+    [refresh]
+  )
+
   const updateBill = useCallback(
     async (billId, updates) => {
       await db.updateBill(billId, updates)
@@ -536,9 +572,11 @@ export function AppProvider({ children }) {
     async (rows) => {
       if (!rows.length) return 0
       await db.importTransactions(
-        rows.map(({ pending: p, categoryId, note, accountId }) => ({
+        rows.map(({ pending: p, categoryId, note, accountId, homeAmount, fx }) => ({
           type: p.refund ? 'income' : 'expense',
-          amount: p.amount,
+          // in another currency: the euros at the day's rate, and what was paid
+          amount: homeAmount > 0 ? homeAmount : p.amount,
+          ...(fx ? { fx } : {}),
           categoryId,
           date: p.date,
           note: note || p.merchant,
@@ -605,6 +643,9 @@ export function AppProvider({ children }) {
         dismissNotice,
         importTransactions,
         addBill,
+        addBillFromCharge,
+        saveSplit,
+        unsplitTransaction,
         updateBill,
         payBill,
         unpayBill,

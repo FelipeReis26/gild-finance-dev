@@ -1,9 +1,65 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { billDateWithinPeriod, billAppliesTo, todayLocalDate } from '../db.js'
+import { billDateWithinPeriod, billAppliesTo, todayLocalDate, findSubscriptions, getHiddenSubscriptions, setSubscriptionHidden, isHiddenSubscription } from '../db.js'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
+
+// Repeat charges still running that aren't a bill yet (found the same way as
+// Subscriptions), each with Add as bill and Not a bill.
+function ChargeSuggestions() {
+  const { transactions, bills, categories, addBillFromCharge, currency, language, t } = useApp()
+  const [hidden, setHidden] = useState(null)
+  const [busy, setBusy] = useState(null)
+  useEffect(() => {
+    getHiddenSubscriptions().then(setHidden)
+  }, [])
+  const found = useMemo(() => findSubscriptions(transactions, bills, todayLocalDate(), categories), [transactions, bills, categories])
+  if (!hidden) return null
+  // monthly only: a bill is once a month
+  const list = found.filter((s) => s.status === 'active' && s.cadence === 'monthly' && !s.billId && !isHiddenSubscription(s, hidden))
+  if (!list.length) return null
+  const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
+  const shortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
+  return (
+    <div className="card charge-suggest">
+      <p className="row-title" style={{ fontSize: 15 }}>
+        <i className="ti ti-repeat" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>{' '}
+        {list.length === 1 ? t('chargesNotBillsOne') : tf(language, 'chargesNotBills', { n: list.length })}
+      </p>
+      {list.map((s) => (
+        <div className="sugg-row" key={s.key}>
+          <div style={{ minWidth: 0 }}>
+            <p className="row-title">{s.name}</p>
+            <p className="row-sub">{tf(language, 'chargeEveryMonth', { amount: money(s.amount), date: shortDate(s.nextExpected) })}</p>
+          </div>
+          <div className="row gap" style={{ flexShrink: 0 }}>
+            <button
+              type="button"
+              className="mini-button is-gold"
+              disabled={busy === s.key}
+              onClick={async () => {
+                setBusy(s.key)
+                await addBillFromCharge(s)
+                setBusy(null)
+              }}
+            >
+              {t('addAsBill')}
+            </button>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label={tf(language, 'notABillFor', { name: s.name })}
+              onClick={async () => setHidden(await setSubscriptionHidden(s.key, true))}
+            >
+              <i className="ti ti-x" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export default function Bills({ onAddBill, onEditBill, onPlan }) {
   const {
@@ -115,6 +171,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
         <PageHead title={t('navBills')}>
           <PeriodNav />
         </PageHead>
+        <ChargeSuggestions />
         <div className="dk-totals">
           <div className="dk-tile">
             <p className="l">{t('stillDue')}</p>
@@ -256,6 +313,8 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
           </button>
         </div>
       </div>
+
+      <ChargeSuggestions />
 
       <div className="grid-2">
         <div className="tile">

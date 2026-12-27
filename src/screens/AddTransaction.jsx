@@ -1,26 +1,68 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { todayLocalDate, latestEntry, primaryAccountId } from '../db.js'
-import { formatMoney, parseAmount } from '../i18n.js'
+import { todayLocalDate, latestEntry, primaryAccountId, canSplit, splitParts, addShopRule, ruleKey } from '../db.js'
+import { formatMoney, parseAmount, localeFor, tf } from '../i18n.js'
+import { getRate, toHomeCents, parseRate, getFxPrefs, setFxPrefs, currencyChoices, currencyName, currencyFormatter } from '../fx.js'
 
-export default function AddTransaction({ prefill, editingId, onDone, onScan, dialog, onCancel }) {
+// "R$", "US$", "£": the symbol for a currency in the person's language.
+function symbolFor(lang, code) {
+  try {
+    const part = currencyFormatter(localeFor(lang), code)
+      .formatToParts(1)
+      .find((p) => p.type === 'currency')
+    return part?.value || code
+  } catch {
+    return code
+  }
+}
+
+const centsOf = (v) => Math.round(v * 100)
+
+export default function AddTransaction({ prefill, editingId, onDone, onScan, dialog, onCancel, onRepeat }) {
   const {
     categories,
     currency,
     language,
     balances,
+    bills,
+    transactions,
     addBalanceEntry,
     addTransaction,
     editTransaction,
     deleteTransactionWithUndo,
+    saveSplit,
+    unsplitTransaction,
     accounts,
     t
   } = useApp()
+  const home = currency?.code || 'EUR'
+  const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
+
+  // A payment that's part of a split opens as the whole split.
+  const group = useMemo(
+    () => (prefill?.splitId && editingId ? splitParts(prefill, transactions) : null),
+    // the parts are read once, when the form opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+  const groupTotal = group ? group.reduce((s, p) => s + centsOf(p.amount), 0) / 100 : null
+  const groupFx =
+    group && group.every((p) => p.fx && p.fx.currency === group[0].fx.currency)
+      ? { ...group[0].fx, cents: group.reduce((s, p) => s + p.fx.cents, 0) }
+      : null
+  const startFx = group ? groupFx : prefill?.fx || null
+
   // Accounts tracking money other people owe you, with something still outstanding.
   const owedAccounts = balances.filter((a) => a.type === 'owed' && (latestEntry(a)?.value || 0) > 0)
   const [repaymentId, setRepaymentId] = useState('')
   const [type, setType] = useState(prefill?.type || 'expense')
-  const [amount, setAmount] = useState(prefill?.amount ?? '')
+  // In another currency the field holds what the receipt says, not euros.
+  const [amount, setAmount] = useState(() => {
+    if (startFx) return (startFx.cents / 100).toFixed(2)
+    if (group) return groupTotal.toFixed(2)
+    if (prefill?._fxAmount) return prefill._fxAmount
+    return prefill?.amount ?? ''
+  })
   const [categoryId, setCategoryId] = useState(prefill?.categoryId || '')
   const [date, setDate] = useState(prefill?.date || todayLocalDate())
   const [note, setNote] = useState(prefill?.note || '')
@@ -30,6 +72,103 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
   const [counterAccountId, setCounterAccountId] = useState(prefill?.counterAccountId || '')
   const isTransferCategory = !!categories.find((c) => c.id === categoryId)?.transfer
   const [error, setError] = useState('')
+
+  // --- another currency -------------------------------------------------
+  const [cur, setCur] = useState(startFx?.currency || prefill?._fxCurrency || home)
+  const foreign = cur !== home
+  // { rate, date, stale?, manual? } | null (none known) | undefined (asking)
+  const [rate, setRate] = useState(
+    startFx ? { rate: startFx.rate, date: startFx.rateDate || prefill?.date, manual: !!startFx.manual } : undefined
+  )
+  const [rateText, setRateText] = useState(null) // the rate being typed, or null
+  // An edit keeps the rate it was saved with until the currency or day changes.
+  const keptRate = useRef(startFx ? `${startFx.currency}|${prefill?.date}` : null)
+  useEffect(() => {
+    if (!foreign) return
+    if (keptRate.current === `${cur}|${date}`) return
+    keptRate.current = null
+    if (rate?.manual) return
+    let live = true
+    setRate(undefined)
+    getRate(home, cur, date).then((r) => {
+      if (!live) return
+      setRate(r)
+      if (!r) setRateText('')
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cur, date, foreign, home])
+  const typed = parseAmount(amount, language)
+  const homeValue = foreign ? (rate?.rate > 0 && typed > 0 ? toHomeCents(centsOf(typed), rate.rate) / 100 : 0) : typed
+  const curSymbol = symbolFor(language, cur)
+  const homeSymbol = currency?.symbol || symbolFor(language, home)
+  const choices = useMemo(() => currencyChoices(home, getFxPrefs().last), [home])
+
+  function pickCurrency(code) {
+    setCur(code)
+    setError('')
+    setRateText(null)
+    // a rate typed for one currency means nothing for another
+    setRate((r) => (r?.manual ? undefined : r))
+    keptRate.current = null
+    // the account used for the last foreign payment is usually the travel card
+    if (code !== home && !editingId) {
+      const last = getFxPrefs().lastAccount
+      if (last && accounts.some((a) => a.id === last)) setAccountId(last)
+    }
+  }
+
+  function applyTypedRate() {
+    const r = parseRate(rateText)
+    if (!r) {
+      setError(t('enterValidRate'))
+      return
+    }
+    setRate({ rate: r, date, manual: true })
+    setRateText(null)
+    setError('')
+  }
+
+  // --- split ---------------------------------------------------------------
+  const splittable = type === 'expense' && !isTransferCategory && canSplit(prefill?.id ? prefill : { type }, bills)
+  const [split, setSplit] = useState(() => {
+    if (group) return group.map((p) => ({ id: p.id, categoryId: p.categoryId, amount: Number(p.amount).toFixed(2) }))
+    if (prefill?._splitParts) return prefill._splitParts.map((p) => ({ categoryId: p.categoryId, amount: Number(p.amount).toFixed(2) }))
+    return null
+  })
+  const splitCats = categories.filter(
+    (c) => c.kind !== 'income' && !c.transfer && (!c.archived || (split || []).some((p) => p.categoryId === c.id))
+  )
+  const partCents = (split || []).map((p) => centsOf(parseAmount(p.amount, language) || 0))
+  const leftCents = centsOf(homeValue || 0) - partCents.reduce((a, b) => a + b, 0)
+
+  function openSplit() {
+    setSplit([
+      { id: editingId || undefined, categoryId: categoryId || '', amount: '' },
+      { categoryId: '', amount: '' }
+    ])
+    setError('')
+  }
+  const setPart = (i, patch) => {
+    setSplit((list) => list.map((p, j) => (j === i ? { ...p, ...patch } : p)))
+    setError('')
+  }
+
+  // --- shop rule -----------------------------------------------------------
+  // Changing a payment's category offers to file that shop there from now on.
+  const shopWords = ruleKey(note).split(' ').slice(0, 3).join(' ')
+  const offerRule =
+    !!editingId &&
+    !split &&
+    type === 'expense' &&
+    !isTransferCategory &&
+    !!categoryId &&
+    categoryId !== prefill?.categoryId &&
+    shopWords.length >= 2
+  const [makeRule, setMakeRule] = useState(true)
+  const ruleCat = categories.find((c) => c.id === categoryId)
 
   const relevantCategories = categories.filter(
     (c) =>
@@ -44,6 +183,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     if (categoryId && !relevantCategories.some((c) => c.id === categoryId)) {
       setCategoryId('')
     }
+    // a split is for spending only
+    if (type !== 'expense' && split && !group) setSplit(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type, categories])
 
@@ -62,8 +203,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
   async function save() {
     // parseAmount reads "12,50" and "12.50" alike and rounds to cents, so a
     // sub-cent amount (0.004) reads as 0 and is refused here.
-    const value = parseAmount(amount, language)
-    if (!(value > 0)) {
+    if (!(typed > 0)) {
       setError(t('enterValidAmount'))
       return
     }
@@ -73,17 +213,68 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
       setError(t('enterValidDate'))
       return
     }
+    if (foreign && !(rate?.rate > 0)) {
+      setError(rate === undefined ? t('rateStillLoading') : t('enterValidRate'))
+      return
+    }
+    if (!(homeValue > 0)) {
+      setError(t('enterValidAmount'))
+      return
+    }
+    const value = homeValue
+    const fx = foreign
+      ? { currency: cur, cents: centsOf(typed), rate: rate.rate, rateDate: rate.date || date, ...(rate.manual ? { manual: true } : {}) }
+      : null
+
+    if (split) {
+      if (split.length < 2) {
+        setError(t('splitNeedsTwo'))
+        return
+      }
+      if (split.some((p, i) => !p.categoryId || !(partCents[i] > 0))) {
+        setError(t('splitEachPart'))
+        return
+      }
+      if (leftCents !== 0) {
+        setError(tf(language, leftCents > 0 ? 'splitLeftOver' : 'splitTooMuch', { amount: money(Math.abs(leftCents) / 100) }))
+        return
+      }
+      if (foreign) setFxPrefs({ last: cur, lastAccount: accountId })
+      await saveSplit(
+        editingId || null,
+        { type, date, note, accountId, ...(fx ? { fx } : {}) },
+        split.map((p, i) => ({ ...(p.id ? { id: p.id } : {}), categoryId: p.categoryId, amount: partCents[i] / 100 }))
+      )
+      onDone?.()
+      return
+    }
+
     const movesTo = isTransferCategory && counterAccountId && counterAccountId !== accountId ? counterAccountId : undefined
     if (!categoryId) {
       setError(t('chooseCategory'))
       return
     }
+    if (foreign) setFxPrefs({ last: cur, lastAccount: accountId })
     const repaid = type === 'income' && repaymentId ? owedAccounts.find((a) => a.id === repaymentId) : null
-    if (editingId) {
-      await editTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo })
+    if (editingId && prefill?.splitId) {
+      // the split was taken apart: this row becomes the whole payment again
+      await unsplitTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx })
+    } else if (editingId) {
+      await editTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx })
     } else {
-      await addTransaction({ type, amount: value, categoryId, date, note, owedAccountId: repaid?.id, accountId, counterAccountId: movesTo })
+      await addTransaction({
+        type,
+        amount: value,
+        categoryId,
+        date,
+        note,
+        owedAccountId: repaid?.id,
+        accountId,
+        counterAccountId: movesTo,
+        ...(fx ? { fx } : {})
+      })
     }
+    if (offerRule && makeRule) await addShopRule(shopWords, categoryId, 'edit')
     // A repayment is one event with two records: the money arriving, and the
     // outstanding balance coming down. Logging both here means the two can't
     // drift apart from doing one and forgetting the other.
@@ -98,6 +289,152 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     await deleteTransactionWithUndo(editingId)
     onDone?.()
   }
+
+  // The same payment again, dated today: same category, note, account and
+  // amount (and currency, and parts when it was split).
+  function logAgain() {
+    onRepeat?.({
+      type,
+      amount: foreign ? '' : amount,
+      ...(foreign ? { _fxCurrency: cur, _fxAmount: amount } : {}),
+      categoryId: split ? split[0]?.categoryId || '' : categoryId,
+      note,
+      accountId,
+      counterAccountId,
+      ...(split ? { _splitParts: split.map((p, i) => ({ categoryId: p.categoryId, amount: partCents[i] / 100 })) } : {}),
+      date: todayLocalDate(),
+      _repeat: Date.now()
+    })
+  }
+
+  const shortDate = (iso) =>
+    iso ? new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' }) : ''
+  const rateLine = foreign && (
+    <div className="fx-line">
+      <span className="fx-eur">{homeValue > 0 ? money(homeValue) : money(0)}</span>
+      {rateText === null && rate && (
+        <button type="button" className="fx-rate" onClick={() => setRateText(String(rate.rate))}>
+          1 {homeSymbol} = {curSymbol} {rate.rate.toLocaleString(localeFor(language), { maximumFractionDigits: 4 })}
+          {' · '}
+          {rate.manual ? t('fxYourRate') : rate.stale ? tf(language, 'fxLastSeen', { date: shortDate(rate.date) }) : shortDate(rate.date)}
+          {' · '}
+          <span className="fx-change">{t('fxChange')}</span>
+        </button>
+      )}
+      {rateText === null && rate === undefined && <span className="fx-rate">{t('fxGettingRate')}</span>}
+    </div>
+  )
+  const rateEditor = foreign && rateText !== null && (
+    <div className="fx-edit">
+      {rate === null && <p className="row-sub" style={{ margin: '0 0 8px' }}>{t('fxNoRate')}</p>}
+      <div className="fx-edit-row">
+        <span className="fx-edit-label">
+          1 {homeSymbol} = {curSymbol}
+        </span>
+        <input
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={rateText}
+          onChange={(e) => {
+            setRateText(e.target.value)
+            setError('')
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              applyTypedRate()
+            }
+          }}
+          aria-label={t('fxRateLabel')}
+        />
+        <button type="button" className="mini-button is-gold" onClick={applyTypedRate}>
+          {t('done')}
+        </button>
+      </div>
+    </div>
+  )
+
+  const splitEditor = split && (
+    <div className="split-box">
+      <div className="row between">
+        <label className="field-label" style={{ margin: 0 }}>
+          {tf(language, 'splitTotal', { amount: money(homeValue > 0 ? homeValue : 0) })}
+        </label>
+        <button
+          type="button"
+          className="mini-button"
+          onClick={() => {
+            if (!categoryId && split[0]?.categoryId) setCategoryId(split[0].categoryId)
+            setSplit(null)
+            setError('')
+          }}
+        >
+          {t('dontSplit')}
+        </button>
+      </div>
+      {split.map((p, i) => (
+        <div className="split-row" key={i}>
+          <select value={p.categoryId} onChange={(e) => setPart(i, { categoryId: e.target.value })} aria-label={`${t('category')} ${i + 1}`}>
+            <option value="">{t('category')}</option>
+            {splitCats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={p.amount}
+            onChange={(e) => setPart(i, { amount: e.target.value })}
+            aria-label={`${t('amount')} ${i + 1}`}
+          />
+          <button
+            type="button"
+            className="mini-button"
+            onClick={() => setSplit((list) => list.filter((_, j) => j !== i))}
+            disabled={split.length <= 2}
+            aria-label={t('removePart')}
+          >
+            <i className="ti ti-x" aria-hidden="true"></i>
+          </button>
+        </div>
+      ))}
+      <div className="row between split-actions">
+        <button
+          type="button"
+          className="mini-button row gap"
+          style={{ gap: 6 }}
+          onClick={() => setSplit((list) => [...list, { categoryId: '', amount: '' }])}
+        >
+          <i className="ti ti-plus" aria-hidden="true"></i> {t('addPart')}
+        </button>
+        {/* the rest in one tap, into the first empty part */}
+        {leftCents > 0 && split.some((p) => !p.amount) && (
+          <button
+            type="button"
+            className="mini-button"
+            onClick={() => {
+              const i = split.findIndex((p) => !p.amount)
+              setPart(i, { amount: (leftCents / 100).toFixed(2) })
+            }}
+          >
+            {tf(language, 'splitUseRest', { amount: money(leftCents / 100) })}
+          </button>
+        )}
+      </div>
+      <p className={`split-left ${leftCents === 0 ? 'is-even' : 'is-off'}`} role="status">
+        <span>{t('leftToSplit')}</span>
+        <b>
+          {leftCents < 0 ? '−' : ''}
+          {money(Math.abs(leftCents) / 100)}
+        </b>
+      </p>
+    </div>
+  )
 
   return (
     // A form, so Enter (or Go on the phone keyboard) saves.
@@ -148,10 +485,24 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           </button>
         </div>
 
-        <label className="field-label">
-          {t('amount')} ({currency.symbol})
-        </label>
+        <div className="amt-label-row">
+          <label className="field-label" htmlFor="tx-amount">
+            {t('amount')} ({curSymbol})
+          </label>
+          <span className={`cur-pick ${foreign ? 'is-foreign' : ''}`}>
+            {curSymbol === cur ? cur : `${curSymbol} ${cur}`}
+            <i className="ti ti-chevron-down" aria-hidden="true"></i>
+            <select value={cur} onChange={(e) => pickCurrency(e.target.value)} aria-label={t('fxCurrency')}>
+              {choices.map((code) => (
+                <option key={code} value={code}>
+                  {code} · {currencyName(language, code, localeFor)}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
         <input
+          id="tx-amount"
           className="amount-input"
           type="text"
           inputMode="decimal"
@@ -165,27 +516,46 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           }}
           style={{ marginBottom: 0 }}
         />
+        {rateLine}
+        {rateEditor}
       </div>
 
       {/* The details */}
       <div className="card">
-        <label className="field-label">{t('category')}</label>
-        <div className="grid-2 category-grid">
-          {relevantCategories.map((c) => (
-            <button
-              type="button"
-              key={c.id}
-              className={categoryId === c.id ? 'category-chip category-chip-active' : 'category-chip'}
-              style={categoryId === c.id ? { '--chip-accent': c.accent, '--chip-tint': c.tint } : undefined}
-              onClick={() => {
-                setCategoryId(c.id)
-                setError('')
-              }}
-            >
-              <i className={`ti ${c.icon}`} style={{ color: c.accent }} aria-hidden="true"></i> {c.name}
-            </button>
-          ))}
-        </div>
+        {split ? (
+          splitEditor
+        ) : (
+          <>
+            <label className="field-label">{t('category')}</label>
+            <div className="grid-2 category-grid">
+              {relevantCategories.map((c) => (
+                <button
+                  type="button"
+                  key={c.id}
+                  className={categoryId === c.id ? 'category-chip category-chip-active' : 'category-chip'}
+                  style={categoryId === c.id ? { '--chip-accent': c.accent, '--chip-tint': c.tint } : undefined}
+                  onClick={() => {
+                    setCategoryId(c.id)
+                    setError('')
+                  }}
+                >
+                  <i className={`ti ${c.icon}`} style={{ color: c.accent }} aria-hidden="true"></i> {c.name}
+                </button>
+              ))}
+            </div>
+            {splittable && (
+              <button type="button" className="mini-button row gap split-open" style={{ gap: 6 }} onClick={openSplit}>
+                <i className="ti ti-arrows-split-2" aria-hidden="true"></i> {t('splitAcross')}
+              </button>
+            )}
+            {offerRule && (
+              <label className="row gap checkbox-row rule-offer">
+                <input type="checkbox" checked={makeRule} onChange={(e) => setMakeRule(e.target.checked)} />
+                <span>{tf(language, 'alwaysFileUnder', { shop: note.trim(), name: ruleCat?.name || '' })}</span>
+              </label>
+            )}
+          </>
+        )}
 
         {type === 'income' && !editingId && owedAccounts.length > 0 && (
           <>
@@ -202,7 +572,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
               (() => {
                 const acc = owedAccounts.find((a) => a.id === repaymentId)
                 const outstanding = latestEntry(acc)?.value || 0
-                const value = parseAmount(amount, language)
+                const value = homeValue
                 if (!acc || !(value > 0)) return null
                 const left = Math.max(0, outstanding - value)
                 return (
@@ -231,7 +601,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
                 </option>
               ))}
             </select>
-            {isTransferCategory && (
+            {isTransferCategory && !split && (
               <>
                 {/* the far end: where it went, or for money in, where it came from */}
                 <label className="field-label">{type === 'income' ? t('fromAccountLabel') : t('toAccountLabel')}</label>
@@ -275,9 +645,16 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
       {dialog ? (
         <div className="dialog-foot">
           {editingId ? (
-            <button type="button" className="mini-button dialog-danger" onClick={handleDelete}>
-              <i className="ti ti-trash" aria-hidden="true"></i> {t('deleteTransaction')}
-            </button>
+            <div className="row gap" style={{ gap: 6 }}>
+              <button type="button" className="mini-button dialog-danger" onClick={handleDelete}>
+                <i className="ti ti-trash" aria-hidden="true"></i> {onRepeat ? t('delete') : t('deleteTransaction')}
+              </button>
+              {onRepeat && (
+                <button type="button" className="mini-button dialog-quiet" onClick={logAgain}>
+                  <i className="ti ti-repeat" aria-hidden="true"></i> {t('logAgain')}
+                </button>
+              )}
+            </div>
           ) : onScan ? (
             <button type="button" className="mini-button dialog-quiet" onClick={onScan}>
               <i className="ti ti-camera" aria-hidden="true"></i> {t('scanInstead')}
@@ -299,6 +676,12 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           <button type="submit" className="primary-button">
             {t('saveTransaction')}
           </button>
+
+          {editingId && onRepeat && (
+            <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={logAgain}>
+              <i className="ti ti-repeat" aria-hidden="true"></i> {t('logAgainToday')}
+            </button>
+          )}
 
           {editingId && (
             <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={handleDelete}>

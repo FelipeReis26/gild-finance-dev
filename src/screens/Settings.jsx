@@ -339,7 +339,7 @@ function AccountCard({ account, t }) {
           <p className="engraved" style={{ marginBottom: 8 }}>{t('cashReconcile')}</p>
           <p className="row-sub" style={{ margin: '0 0 12px' }}>
             {t('cashBalance')}: <strong style={{ color: 'var(--ink)' }}>{money(rb.balance)}</strong>
-            <span className="muted"> · {t('cashSince')} {rb.since} · {rb.counted} {t('cashCounted')}</span>
+            <span className="muted"> · {t('cashSince')} {new Date(rb.since + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })} · {rb.counted} {t('cashCounted')}</span>
           </p>
           <label className="field-label">{t('cashRealValue')}</label>
           <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={reconcile} onChange={(e) => setReconcile(e.target.value)} />
@@ -510,7 +510,6 @@ function CategoriesScreen({ onBack, t }) {
                     type="checkbox"
                     checked={!!c.rollover}
                     onChange={(e) => editCategory(c.id, { rollover: e.target.checked })}
-                    style={{ width: 'auto', height: 'auto', margin: 0 }}
                   />
                   {t('rolloverLabel')}
                 </label>
@@ -552,7 +551,6 @@ function CategoriesScreen({ onBack, t }) {
               // locked on rather than springing back after being unticked.
               disabled={!!c.transfer}
               onChange={(e) => editCategory(c.id, { excludeFromTotals: e.target.checked })}
-              style={{ width: 'auto', height: 'auto', margin: 0 }}
             />
             {t('excludeFromTotals')}
           </label>
@@ -622,7 +620,7 @@ function CategoriesScreen({ onBack, t }) {
         </div>
 
         <p className="field-label">{t('icon')}</p>
-        <div className="grid-2 category-grid">
+        <div className="icon-grid category-grid">
           {iconOptions.map((icon) => (
             <button
               type="button"
@@ -989,7 +987,11 @@ function SecurityScreen({ onBack, t }) {
         <label className="field-label">{t('confirmPasscode')}</label>
         <input type="password" inputMode="numeric" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
 
-        {msg && <p className="error-text">{msg}</p>}
+        {msg && (
+          <p className={msg === t('passcodeSet') || msg === t('passcodeRemoved') ? 'ok-text' : 'error-text'} role="status">
+            {msg}
+          </p>
+        )}
 
         <button type="submit" className="primary-button">
           {hasCode ? t('changePasscode') : t('setPasscode')}
@@ -1121,7 +1123,7 @@ function DataScreen({ onBack, t }) {
     <div className="screen">
       <BackButton onBack={onBack} label={t('back')} />
 
-      <p className="section-title">{t('backup')}</p>
+      <p className="section-title">{t('dataAndBackup')}</p>
       <div className="card">
         <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
           {t('backupNote')}

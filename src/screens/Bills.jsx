@@ -18,7 +18,12 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   const dueCount = bills.filter((b) => !b.payments[selectedMonth]).length
   const total = bills.reduce((sum, b) => sum + b.amount, 0)
 
-  const sorted = [...bills].sort((a, b) => a.dueDay - b.dueDay)
+  // In date order within the pay period, so a bill due on the 1st of next
+  // month sits after one due on the 25th of this one.
+  const today = todayLocalDate()
+  const rows = bills
+    .map((b) => ({ b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment: b.payments[selectedMonth] }))
+    .sort((x, y) => x.date.localeCompare(y.date))
   const desktop = useDesktop()
 
   const confirmRemove = (b) => {
@@ -28,10 +33,6 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   if (desktop) {
     // Desktop: totals across the top, then one row per bill in date order
     // within the pay period, with an Overdue tag once its date has passed.
-    const today = todayLocalDate()
-    const rows = bills
-      .map((b) => ({ b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment: b.payments[selectedMonth] }))
-      .sort((x, y) => x.date.localeCompare(y.date))
     const unpaid = rows.filter((r) => !r.payment)
     const paidRows = rows.filter((r) => r.payment)
     const sum = (list) => list.reduce((n, r) => n + r.b.amount, 0)
@@ -176,13 +177,13 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
 
       <p className="section-title">{t('bills')}</p>
       <div className="stack">
-        {sorted.length === 0 && <p className="muted">{t('noBillsYet')}</p>}
-        {sorted.map((b) => {
+        {rows.length === 0 && <p className="muted">{t('noBillsYet')}</p>}
+        {rows.map(({ b, date, payment }) => {
           const cat = categoryById[b.categoryId]
-          const payment = b.payments[selectedMonth]
           const paid = Boolean(payment)
+          const late = !paid && date < today
           return (
-            <div key={b.id} className="row between list-row">
+            <div key={b.id} className={`row between list-row ${late ? 'is-overdue' : ''}`}>
               <button
                 type="button"
                 className="row gap"
@@ -192,21 +193,26 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                 <div className="icon-badge" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
                   <i
                     className={`ti ${cat?.icon || 'ti-file-invoice'}`}
-                    style={{ color: paid ? 'var(--success)' : cat?.accent }}
+                    style={{ color: paid ? 'var(--success)' : late ? 'var(--danger-text)' : cat?.accent }}
                     aria-hidden="true"
                   ></i>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <p className="row-title">{b.name}</p>
-                  <p className="row-sub">
+                  <p className="row-title">
+                    {b.name}
+                    {late && <span className="overdue-tag">{t('dkOverdue')}</span>}
+                  </p>
+                  <p className="row-sub" style={late ? { color: 'var(--danger-text)' } : undefined}>
                     {paid
                       ? `${t('paid')} · ${shortDate(payment.paidDate)}`
-                      : `${t('dueThe')} ${shortDate(billDateWithinPeriod(selectedMonth, payDay, b.dueDay))}`}
+                      : tf(language, late ? 'dkWasDue' : 'dkDueOn', { date: shortDate(date) })}
                   </p>
                 </div>
               </button>
               <div className="col-right">
-                <p className="row-amount">{money(b.amount)}</p>
+                <p className="row-amount" style={paid ? { color: 'var(--ink-3)' } : undefined}>
+                  {money(b.amount)}
+                </p>
                 <div className="row gap">
                   {paid ? (
                     <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>

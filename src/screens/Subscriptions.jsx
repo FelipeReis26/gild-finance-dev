@@ -136,7 +136,7 @@ export default function Subscriptions() {
         </div>
         <div className="tile">
           <p className="label">{t('subsAYear')}</p>
-          <p className="tile-number">{formatMoney(language, currency, monthly * 12, { decimals: 0 })}</p>
+          <p className="tile-number">{formatMoney(language, currency, Math.round(monthly * 12 * 100) / 100, { decimals: 2 })}</p>
         </div>
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>

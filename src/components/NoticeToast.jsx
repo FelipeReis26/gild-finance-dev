@@ -1,12 +1,15 @@
 import { useApp } from '../context/AppContext.jsx'
 import { toastShell } from './Toast.jsx'
+import { usePresence } from '../usePresence.js'
 
 // Confirms something the app did without being asked (an auto-linked debt
 // brought down when an expense was filed under a linked category), and
 // carries the limit warnings: a category past 80% of its limit (with a bar),
 // or over it. There is nothing to undo, so unlike UndoToast it has no action.
 export default function NoticeToast() {
-  const { notice, dismissNotice } = useApp()
+  const { notice: live, dismissNotice } = useApp()
+  // Stays drawn while it slides away.
+  const [notice, leaving] = usePresence(live)
 
   if (!notice) return null
 
@@ -15,7 +18,7 @@ export default function NoticeToast() {
   const iconColor = notice.kind === 'over' ? 'var(--danger-text)' : 'var(--gold-light)'
 
   return (
-    <div style={toastShell} role="status">
+    <div style={toastShell} className={`toast-bar ${leaving ? 'is-leaving' : ''}`} role="status">
       <i className={`ti ${icon}`} style={{ fontSize: 18, color: iconColor }} aria-hidden="true"></i>
       <div style={{ flex: 1, minWidth: 0 }}>
         <p style={{ fontSize: 13, margin: 0, color: 'var(--text-primary)', fontWeight: notice.kind ? 700 : 400 }}>

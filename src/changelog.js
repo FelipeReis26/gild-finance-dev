@@ -1,6 +1,47 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.4.0',
+    summary: 'Encrypted sync, a desktop layout and a full UI pass',
+    changes: [
+      'Sign in to keep the phone and the website on the same data. Everything is encrypted on the device before it leaves, so the copy in your account can only be unlocked by you',
+      'On a laptop or desktop screen Gild now has its own layout: a fixed sidebar, the Dashboard in two columns, Activity and Bills as tables, Balances as cards, and forms as dialogs over the screen. Phones keep the layout they had',
+      'Money fields read either decimal mark, so 12,50 saves as twelve fifty and not 1250',
+      'Cancel, Escape and the back button ask before throwing away something you typed, and Enter saves',
+      'Activity keeps its search, filters and place in the list when you come back from editing, and search matches categories and amounts as well as notes',
+      'Bills are listed in date order within the pay period, and an unpaid bill whose date has passed is marked Overdue',
+      'Buttons, fields and dropdowns use the Gild font, every checkbox looks the same, and buttons are at least 44px tall so they are easier to hit',
+      'The menu slides back out when it closes, toasts slide up and away, and forms rise into place. All of it switches off with Reduce Motion',
+      'The undo bar shows the amount the way the rest of the app does, a long note ends in "…" instead of running across the row, and very large figures on the dial get a size smaller so they fit',
+      'The passcode asks again after a minute away from the app'
+    ]
+  },
+  {
+    version: '2.3.0',
+    summary: 'Free until payday, and refunds that come off their category',
+    changes: [
+      'The dial now shows what is free until payday: what is in your spending accounts and cash, less the bills and transfers still due. Money kept from before payday counts, so saving no longer looks like spending',
+      'Each account has a role (spending, savings pot or card), and a bank balance older than three days gets a prompt above the dial',
+      'Money in under a spending category, like a refund or someone paying their share, comes off that category instead of counting as income',
+      'Revolut PDF statements can be imported, and statement imports set the account balance from the closing figure',
+      'Two payments of the same amount at different shops are no longer taken for one, and a bill ticked as paid a few days late matches the bank row instead of being imported again'
+    ]
+  },
+  {
+    version: '2.2.0',
+    summary: 'The iPhone app, safe to spend, goals and statement import',
+    changes: [
+      'Gild is an iPhone app now, with the data kept in the app\'s own storage so iOS can\'t clear it, backups saved to Files, and reminders as phone notifications',
+      'Safe to spend: today\'s allowance on the dial, with income, bills due, money set aside and spending behind it',
+      'Savings goals and pay off goals for debts, shown as rings on the Dashboard',
+      'A Subscriptions screen that finds repeat charges in your transactions, with monthly and yearly totals, and flags any that are late or have stopped',
+      'Limit warnings at 80% and over, and a payday plan with income, bills, money set aside and limits on one screen, including limits for just one pay period',
+      'Import statements from Bank of Ireland, Revolut and Avant. Rows already in Gild are skipped, shops are filed like last time, bills are marked paid, and the bank\'s balance is checked before anything is added',
+      'Apple Pay payments can come in through a Shortcuts automation and wait on the Dashboard until you check them',
+      'Card spending is counted once, not again when the bill that pays the card off comes round'
+    ]
+  },
+  {
     version: '2.1.0',
     summary: 'New look, calmer and more honest dashboard, and a slide-out menu',
     changes: [

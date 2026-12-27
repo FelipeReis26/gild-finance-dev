@@ -311,7 +311,7 @@ updating?.id === a.id ? (
                         onChange={(e) => setUpdateValue(e.target.value)}
                         style={{ marginBottom: 0 }}
                       />
-                      <button type="button" className="mini-button" onClick={() => handleAddEntry(a.id, updating.mode)}>
+                      <button type="button" className="mini-button" style={{ padding: '0 16px' }} onClick={() => handleAddEntry(a.id, updating.mode)}>
                         {t('save')}
                       </button>
                       <button type="button" className="mini-button" onClick={() => setUpdating(null)}>

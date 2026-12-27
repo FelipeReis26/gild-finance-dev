@@ -23,7 +23,7 @@ const PAGE = 60
 // One row. Memoised, so a delete or an undo toast redraws only what changed.
 const TxRow = memo(function TxRow({ tx, cat, amount, transferTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
   return (
-    <div className="row between list-row" style={{ gap: 8 }}>
+    <div className="row between list-row tx-row" style={{ gap: 8 }}>
       <button
         type="button"
         className="row gap"
@@ -34,11 +34,13 @@ const TxRow = memo(function TxRow({ tx, cat, amount, transferTag, uncategorized,
           <i className={`ti ${cat?.icon || 'ti-tag'}`} style={{ color: cat?.accent }} aria-hidden="true"></i>
         </div>
         <div style={{ minWidth: 0 }}>
-          <p className="row-title">
-            {cat?.name || uncategorized}
+          <p className="row-title">{cat?.name || uncategorized}</p>
+          {/* The transfer tag sits beside the note, where a long translation
+              (TRANSFERÊNCIA) can't run into the amount. */}
+          <p className="row-sub">
+            <span className="tx-note">{tx.note || (tx.source === 'bill' ? billPayment : '')}</span>
             {isTransfer(tx) && <span className="tag-muted">{transferTag}</span>}
           </p>
-          <p className="row-sub">{tx.note || (tx.source === 'bill' ? billPayment : '')}</p>
         </div>
       </button>
       <p className="row-amount" style={{ whiteSpace: 'nowrap', color: tx.type === 'income' ? 'var(--credit)' : 'var(--ink)' }}>

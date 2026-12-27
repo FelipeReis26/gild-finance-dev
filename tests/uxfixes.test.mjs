@@ -54,5 +54,14 @@ ok((await db.getPlanState(now)).status === 'saved', 'extra fields cannot overwri
 
 ok(!(await db.isFirstRun()), 'not a first run once real data exists')
 
+// --- money: a real minus sign that stays with its figure ------------------
+const { formatMoney, parseAmount } = await import('../src/i18n.js')
+const eur = { code: 'EUR', symbol: '€' }
+const neg = formatMoney('en', eur, -14517.44, { decimals: 2 })
+ok(neg.startsWith('\u2212\u2060') && !neg.includes('-'), 'negative amounts use a joined minus sign')
+ok(parseAmount(neg, 'en') === -14517.44, 'a formatted negative reads back')
+ok(parseAmount(formatMoney('fr', eur, -12.5, { decimals: 2 }), 'fr') === -12.5, 'a French negative reads back')
+ok(formatMoney('en', eur, 12.5, { decimals: 2 }) === '€12.50', 'positive amounts are unchanged')
+
 console.log(`uxfixes: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

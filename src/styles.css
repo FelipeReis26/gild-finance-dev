@@ -50,6 +50,27 @@ button {
   color: inherit;
 }
 
+/* Controls don't inherit the page font either: without this, buttons,
+   fields and dropdowns draw in the browser's own (Arial on a desktop, the
+   system font on an iPhone) and date fields go typewriter style. Sizes stay
+   with each control's class. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* Number fields: no browser up/down arrows. */
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 body {
   margin: 0;
   font-family: var(--ui);
@@ -239,6 +260,12 @@ body {
   margin: 4px 0 0;
 }
 
+.ok-text {
+  color: var(--credit);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+
 .primary-button {
   width: 100%;
   height: 54px;
@@ -297,9 +324,9 @@ body {
 }
 
 .mini-button {
-  min-height: 40px;
-  min-width: 40px;
-  height: 40px;
+  min-height: 44px;
+  min-width: 44px;
+  height: 44px;
   font-size: 12px;
   padding: 0 12px;
   background: var(--plate-2);
@@ -324,6 +351,31 @@ select {
 
 input::placeholder {
   color: var(--text-muted);
+}
+
+/* One checkbox everywhere: gold, 20px. */
+input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  border: 1.5px solid var(--rule-gold);
+  border-radius: 6px;
+  background: var(--plate-2) center / 14px no-repeat;
+  cursor: pointer;
+}
+input[type='checkbox']:checked {
+  background-color: var(--gold);
+  border-color: var(--gold);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23171204' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 input[type='date']::-webkit-calendar-picker-indicator {
@@ -364,7 +416,7 @@ input[type='date'] {
 
 .segmented button {
   flex: 1;
-  height: 36px;
+  height: 44px;
   font-size: 13px;
   font-weight: 500;
   border: none;
@@ -398,6 +450,21 @@ input[type='date'] {
   cursor: pointer;
 }
 
+/* Settings → Categories: the icon picker, a grid of 44px squares */
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 44px);
+  gap: 8px;
+  justify-content: space-between;
+}
+.icon-grid .category-chip {
+  width: 44px;
+  padding: 0;
+}
+.icon-grid .category-chip i {
+  font-size: 20px;
+}
+
 .category-chip-active {
   border: 1px solid var(--chip-accent, var(--gold));
   background: var(--chip-tint, var(--glass-strong));
@@ -412,7 +479,7 @@ input[type='date'] {
 }
 
 .chip {
-  height: 34px;
+  height: 40px;
   font-size: 12px;
   padding: 0 14px;
   border: 1px solid var(--rule-soft);
@@ -508,8 +575,6 @@ input[type='date'] {
 }
 
 .checkbox-row input {
-  width: auto;
-  height: auto;
   margin: 0;
 }
 
@@ -553,9 +618,10 @@ input[type='date'] {
 .close-overlay {
   position: fixed;
   bottom: 16px;
-  left: 16px;
-  right: 16px;
-  max-width: 448px;
+  /* the same 20px edges as the content above it */
+  left: 20px;
+  right: 20px;
+  max-width: 440px;
   margin: 0 auto;
   height: 48px;
   background: var(--plate-2);
@@ -742,6 +808,13 @@ input[type='date'] {
   margin: 0;
   color: var(--gold);
   font-variant-numeric: tabular-nums;
+}
+
+.hero-amount.is-long {
+  font-size: 34px;
+}
+.hero-amount.is-longer {
+  font-size: 28px;
 }
 
 .dial-sub {
@@ -944,6 +1017,28 @@ input[type='date'] {
   }
 }
 
+/* Closing: the menu slides back out the way it came (usePresence keeps it
+   drawn for the length of this). */
+.drawer-scrim.is-leaving {
+  animation: scrim-out 0.22s ease forwards;
+  pointer-events: none;
+}
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+.drawer.is-leaving {
+  animation: drawer-out 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(-104%);
+    opacity: 0;
+  }
+}
+
 .drawer {
   position: fixed;
   top: 0;
@@ -963,8 +1058,56 @@ input[type='date'] {
 
 @keyframes drawer-in {
   from {
-    transform: translateX(-40px);
+    transform: translateX(-104%);
+    opacity: 0.4;
+  }
+}
+
+/* Toasts (undo, notices) slide up and fade in, and back down to leave */
+.toast-bar {
+  animation: toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.toast-bar.is-leaving {
+  animation: toast-out 0.2s ease forwards;
+  pointer-events: none;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(16px);
     opacity: 0;
+  }
+}
+@keyframes toast-out {
+  to {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+
+/* An overlay (add transaction, add bill, the plan) rises a few pixels as it
+   fades in. Moved with top rather than a transform, so the plan's fixed
+   footer stays pinned to the screen while it plays. */
+.overlay-in {
+  position: relative;
+  animation: overlay-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes overlay-in {
+  from {
+    top: 8px;
+    opacity: 0;
+  }
+  to {
+    top: 0;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .drawer-scrim,
+  .toast-bar,
+  .overlay-in {
+    animation-duration: 0.01s !important;
   }
 }
 
@@ -1022,6 +1165,47 @@ input[type='date'] {
   border-radius: var(--radius);
 }
 
+/* Activity rows: a note too long for the row (a bank reference with no
+   spaces) ends in "…", with the transfer tag kept beside it. */
+.tx-row .row-sub {
+  display: flex;
+  align-items: center;
+}
+.tx-row .tx-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tx-row .tx-note:empty {
+  display: none;
+}
+.tx-row .row-sub .tag-muted {
+  flex: none;
+}
+.tx-row .tx-note:empty + .tag-muted {
+  margin-left: 0;
+}
+
+/* Bills: an unpaid bill whose date has passed */
+.list-row.is-overdue {
+  border-color: rgba(219, 114, 100, 0.35);
+}
+.overdue-tag {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border: 1px solid rgba(219, 114, 100, 0.45);
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--danger-text);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
 /* A transfer between the person's own accounts: present in the ledger for
    completeness, deliberately not counted as spending. Marked quietly so the
    row reads as bookkeeping rather than as money leaving. */
@@ -1048,8 +1232,12 @@ input[type='date'] {
   width: 100%;
 }
 
+/* Label on top, figure underneath: on one line a longer label (French,
+   Portuguese) or a five digit balance got cut. */
 .stat-grid .hero-stat {
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
   border-radius: 14px;
   padding: 10px 12px;
   min-width: 0;
@@ -1059,10 +1247,17 @@ input[type='date'] {
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   min-width: 0;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.stat-grid .hero-stat-value {
+  font-size: 15px;
+  white-space: nowrap;
 }
 
 /* Savings goal: a ring like the budget subdials, beside the figures */
@@ -1178,11 +1373,7 @@ input[type='date'] {
 }
 
 .reminder-row input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  margin: 3px 0 0;
-  accent-color: var(--gold);
+  margin: 1px 0 0;
 }
 
 /* Payday plan: rows of label + amount field, "Left to plan" pinned below */
@@ -1485,9 +1676,11 @@ input[type='date'] {
 /* the chip is the picker: a native select laid invisibly over it */
 .import-chip.is-pick select {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  /* the chip is 20px tall; the invisible picker reaches past it so a
+     thumb gets a 44px target without the chip itself growing */
+  inset: -12px -4px;
+  width: auto;
+  height: auto;
   opacity: 0;
   margin: 0;
   font-size: 16px;
@@ -1563,10 +1756,7 @@ input[type='date'] {
 }
 
 .plan-once input {
-  width: 16px;
-  height: 16px;
   margin: 0;
-  accent-color: var(--gold);
 }
 
 .plan-once.is-on {
@@ -1733,6 +1923,21 @@ input[type='date'] {
 }
 .is-desktop .screen {
   gap: 20px;
+}
+
+/* The phone's 44px tap targets aren't needed with a mouse: the desktop
+   keeps the control sizes from its approved mock. Table row buttons set
+   their own, smaller size further down. */
+.is-desktop .mini-button {
+  min-height: 40px;
+  min-width: 40px;
+  height: 40px;
+}
+.is-desktop .segmented button {
+  height: 36px;
+}
+.is-desktop .chip {
+  height: 34px;
 }
 
 /* Desktop scrollbars: thin and dark. The phone shows none. */

@@ -233,7 +233,6 @@ const strings = {
   markPaid: { en: 'Mark paid', fr: 'Marquer payé', 'pt-BR': 'Marcar como pago', it: 'Segna come pagato', es: 'Marcar como pagado' },
   undo: { en: 'Undo', fr: 'Annuler', 'pt-BR': 'Desfazer', it: 'Annulla', es: 'Deshacer' },
   paid: { en: 'Paid', fr: 'Payé', 'pt-BR': 'Pago', it: 'Pagato', es: 'Pagado' },
-  dueThe: { en: 'Due the', fr: 'Échéance le', 'pt-BR': 'Vence dia', it: 'Scade il', es: 'Vence el' },
   noBillsYet: { en: 'No bills yet. Add your recurring fixed expenses.', fr: "Aucune facture pour l'instant. Ajoutez vos dépenses fixes récurrentes.", 'pt-BR': 'Nenhuma conta ainda. Adicione suas despesas fixas recorrentes.', it: 'Nessuna bolletta ancora. Aggiungi le tue spese fisse ricorrenti.', es: 'Aún no hay facturas. Añade tus gastos fijos recurrentes.' },
   confirmDeleteBill: { en: 'Remove this bill entirely? This deletes the recurring bill.', fr: 'Supprimer entièrement cette facture ? Cela supprime la facture récurrente.', 'pt-BR': 'Remover esta conta completamente? Isso exclui a conta recorrente.', it: 'Rimuovere completamente questa bolletta? Questo elimina la bolletta ricorrente.', es: '¿Eliminar esta factura por completo? Esto elimina la factura recurrente.' },
   billName: { en: 'Name', fr: 'Nom', 'pt-BR': 'Nome', it: 'Nome', es: 'Nombre' },
@@ -320,7 +319,7 @@ const strings = {
   noMonthlyLimit: { en: 'No monthly limit', fr: 'Aucune limite mensuelle', 'pt-BR': 'Sem limite mensal', it: 'Nessun limite mensile', es: 'Sin límite mensual' },
   rolloverLabel: { en: 'Roll over unused budget to next month', fr: 'Reporter le budget non utilisé au mois suivant', 'pt-BR': 'Transferir orçamento não usado para o próximo mês', it: 'Riporta il budget non utilizzato al mese successivo', es: 'Trasladar el presupuesto sin usar al mes siguiente' },
   backup: { en: 'Backup', fr: 'Sauvegarde', 'pt-BR': 'Backup', it: 'Backup', es: 'Copia de seguridad' },
-  backupNote: { en: "Your data lives only on this device. Export a backup file before switching phones or clearing browser data, and restore it the same way afterwards.", fr: "Vos données ne vivent que sur cet appareil. Exportez un fichier de sauvegarde avant de changer de téléphone ou d'effacer les données du navigateur, et restaurez-le de la même façon ensuite.", 'pt-BR': 'Seus dados existem apenas neste aparelho. Exporte um arquivo de backup antes de trocar de celular ou limpar os dados do navegador, e restaure da mesma forma depois.', it: 'I tuoi dati vivono solo su questo dispositivo. Esporta un file di backup prima di cambiare telefono o cancellare i dati del browser, e ripristinalo allo stesso modo in seguito.', es: 'Tus datos viven solo en este dispositivo. Exporta un archivo de copia de seguridad antes de cambiar de teléfono o borrar los datos del navegador, y restáuralo de la misma forma después.' },
+  backupNote: { en: 'Your data is kept on this device. If you sign in, an encrypted copy syncs to your account that only you can unlock. Export a backup file before switching phones or clearing browser data, and restore it the same way afterwards.', fr: "Vos données sont gardées sur cet appareil. Si vous vous connectez, une copie chiffrée se synchronise avec votre compte, et vous seul pouvez l'ouvrir. Exportez un fichier de sauvegarde avant de changer de téléphone ou d'effacer les données du navigateur, et restaurez-le de la même façon ensuite.", 'pt-BR': 'Seus dados ficam guardados neste aparelho. Se você entrar, uma cópia criptografada sincroniza com a sua conta, e só você consegue abri-la. Exporte um arquivo de backup antes de trocar de celular ou limpar os dados do navegador, e restaure da mesma forma depois.', it: 'I tuoi dati restano su questo dispositivo. Se accedi, una copia cifrata si sincronizza con il tuo account, e solo tu puoi aprirla. Esporta un file di backup prima di cambiare telefono o cancellare i dati del browser, e ripristinalo allo stesso modo in seguito.', es: 'Tus datos se guardan en este dispositivo. Si inicias sesión, una copia cifrada se sincroniza con tu cuenta, y solo tú puedes abrirla. Exporta un archivo de copia de seguridad antes de cambiar de teléfono o borrar los datos del navegador, y restáuralo de la misma forma después.' },
   exportBackup: { en: 'Export backup', fr: 'Exporter la sauvegarde', 'pt-BR': 'Exportar backup', it: 'Esporta backup', es: 'Exportar copia' },
   restoreBackup: { en: 'Restore backup', fr: 'Restaurer la sauvegarde', 'pt-BR': 'Restaurar backup', it: 'Ripristina backup', es: 'Restaurar copia' },
   backupRestored: { en: 'Backup restored', fr: 'Sauvegarde restaurée', 'pt-BR': 'Backup restaurado', it: 'Backup ripristinato', es: 'Copia restaurada' },
@@ -615,7 +614,7 @@ export function localeFor(lang) {
 const DECIMAL_MARK = { en: '.', fr: ',', 'pt-BR': ',', it: ',', es: ',' }
 export function parseAmount(input, lang = 'en') {
   if (typeof input === 'number') return Number.isFinite(input) ? Math.round(input * 100) / 100 : NaN
-  let s = String(input ?? '').trim().replace(/[\s\u00a0\u202f'’€$£]/g, '')
+  let s = String(input ?? '').trim().replace(/[\s\u00a0\u202f\u2060'’€$£]/g, '')
   let sign = 1
   if (/^[-−]/.test(s)) {
     sign = -1
@@ -668,7 +667,9 @@ export function formatMoney(lang, currency, amount, { decimals = 0 } = {}) {
       })
       moneyFormats.set(key, f)
     }
-    return f.format(value)
+    // A real minus sign, held to the figure by a word joiner so it can't
+    // wrap onto a line of its own ("-€14" became "−€14").
+    return f.format(value).replace('-', '\u2212\u2060')
   } catch {
     const sym = currency?.symbol || ''
     return `${sym}${value.toFixed(decimals)}`

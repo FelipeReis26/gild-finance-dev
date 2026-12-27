@@ -176,7 +176,6 @@ export default function Onboarding({ onDone }) {
                       type="checkbox"
                       checked={!!kept[c.id]}
                       onChange={(e) => setKept({ ...kept, [c.id]: e.target.checked })}
-                      style={{ width: 'auto', height: 'auto', margin: 0 }}
                     />
                   </label>
                 ))}

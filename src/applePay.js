@@ -87,6 +87,8 @@ export function toPending(items) {
       refund: parsed.refund,
       merchant: String(it.merchant || '').trim() || 'Apple Pay',
       card: String(it.card || '').trim(),
+      // 'voice' for Log expense (Siri, the Action Button), else Apple Pay
+      via: it.via === 'voice' ? 'voice' : 'applepay',
       rawAmount: String(it.amount ?? '')
     })
   }

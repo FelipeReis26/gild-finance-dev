@@ -1,6 +1,18 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.5.0',
+    summary: 'Bills that change, renamed categories and Log expense',
+    changes: [
+      'A bill can be set to "The amount changes each time". Mark paid then asks what you actually paid, and the bill shows it with how far it was from the usual amount',
+      'A paid bill can be corrected afterwards: open it and change what was paid this period. A savings transfer moves its Balances card by the new figure',
+      'Overdue sits on the date line, so a long bill name keeps its own line',
+      'Categories can be renamed and given a new icon from Settings, keeping their transactions, budget and links',
+      'Log expense in GILD works from Siri, the Action Button and Shortcuts. It asks how much and what for, and waits on the dashboard to be checked like Apple Pay',
+      'In a browser, back from a Settings screen returns to the Settings list'
+    ]
+  },
+  {
     version: '2.4.0',
     summary: 'Encrypted sync, a desktop layout and a full UI pass',
     changes: [

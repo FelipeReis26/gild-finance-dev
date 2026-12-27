@@ -17,6 +17,7 @@ import Onboarding from './screens/Onboarding.jsx'
 import AddToHomeScreenBanner from './screens/AddToHomeScreenBanner.jsx'
 import { getPasscode, isFirstRun } from './db.js'
 import { useEdgeSwipeBack } from './useSwipe.js'
+import { backFromSubView, setSubViewHistory } from './subview.js'
 import { isNativeApp } from './deviceStore.js'
 import { t as translate } from './i18n.js'
 import { useApp } from './context/AppContext.jsx'
@@ -195,6 +196,8 @@ export default function App() {
       clearOverlay()
       return
     }
+    // Settings → Security goes back to the Settings list first.
+    if (backFromSubView()) return
     if (navStack.length <= 1) return
     const next = navStack.slice(0, -1)
     setNavStack(next)
@@ -207,6 +210,8 @@ export default function App() {
     else if (overlay) cancelOverlay()
     else stepBack()
   }
+
+  setSubViewHistory({ push: pushEntry, drop: dropEntry })
 
   const stepBackRef = useRef(stepBack)
   stepBackRef.current = stepBack

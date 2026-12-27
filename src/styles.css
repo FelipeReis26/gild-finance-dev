@@ -1206,6 +1206,103 @@ input[type='date'] {
   white-space: nowrap;
 }
 
+/* Overdue sits on the date line instead of beside the name, so a long name
+   keeps its own line and the row stays the height of the others. */
+.row-sub.overdue-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--danger-text);
+  white-space: nowrap;
+}
+.overdue-line .overdue-tag {
+  margin-left: 0;
+}
+
+/* A bill whose amount changes: Mark paid opens an amount field in the row */
+.varies-tag {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.pay-edit {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pay-edit input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+.mini-button.pay-confirm {
+  padding: 0 16px;
+  color: var(--gold-light);
+  border-color: var(--rule-gold);
+  font-weight: 700;
+}
+.dk-pay-input {
+  width: 96px;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  text-align: right;
+}
+.dk-amt-note {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+/* Settings, Categories: the name with a pencil to rename it */
+.cat-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.cat-name-row .row-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.mini-button.cat-pencil {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border-color: transparent;
+  color: var(--ink-3);
+  font-size: 16px;
+  margin: -12px -10px -12px 0;
+}
+.cat-edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cat-edit-actions button {
+  flex: 1;
+  height: 48px;
+  min-height: 48px;
+  margin: 0;
+}
+
 /* A transfer between the person's own accounts: present in the ledger for
    completeness, deliberately not counted as spending. Marked quietly so the
    row reads as bookkeeping rather than as money leaving. */

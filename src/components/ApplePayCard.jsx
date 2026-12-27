@@ -53,7 +53,10 @@ export default function ApplePayCard() {
     <div className="card applepay-card">
       <p className="row-title">
         <i className="ti ti-brand-apple" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>{' '}
-        {tf(language, applePay.length === 1 ? 'applePayOne' : 'applePayMany', { n: applePay.length })}
+        {/* Apple Pay only, or a mix with expenses logged by voice */}
+        {applePay.every((p) => p.via !== 'voice')
+          ? tf(language, applePay.length === 1 ? 'applePayOne' : 'applePayMany', { n: applePay.length })
+          : tf(language, applePay.length === 1 ? 'toCheckOne' : 'toCheckMany', { n: applePay.length })}
       </p>
       {rows.map((r) => {
         const c = r.categoryId && catById[r.categoryId]

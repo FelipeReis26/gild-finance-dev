@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { parseAmount } from '../i18n.js'
+import { formatMoney, parseAmount } from '../i18n.js'
 
 export default function AddBill({ prefill, editingId, onDone }) {
-  const { categories, currency, language, addBill, updateBill, t } = useApp()
+  const { categories, currency, language, addBill, updateBill, transactions, editTransaction, selectedMonth, periodLabel, t } =
+    useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const [name, setName] = useState(prefill?.name || '')
   const [amount, setAmount] = useState(prefill?.amount != null ? String(prefill.amount) : '')
@@ -11,6 +12,13 @@ export default function AddBill({ prefill, editingId, onDone }) {
   // An edited bill keeps its own category even if that category has since been
   // archived, so opening the form does not silently move it.
   const [categoryId, setCategoryId] = useState(prefill?.categoryId || '')
+  const [varies, setVaries] = useState(Boolean(prefill?.varies))
+  // Paid this period already: what was paid can be corrected here, on the
+  // payment's own row, without touching the bill's usual amount.
+  const paymentTx = editingId
+    ? transactions.find((x) => x.id && x.id === prefill?.payments?.[selectedMonth]?.transactionId)
+    : null
+  const [paidNow, setPaidNow] = useState(paymentTx ? Math.abs(paymentTx.amount).toFixed(2) : '')
   const [error, setError] = useState('')
   const clear = () => setError('')
   const current = categories.find((c) => c.id === categoryId)
@@ -50,10 +58,21 @@ export default function AddBill({ prefill, editingId, onDone }) {
       setError(t('chooseCategory'))
       return
     }
+    let paidValue = null
+    if (paymentTx) {
+      paidValue = parseAmount(paidNow, language)
+      if (!(paidValue > 0)) {
+        setError(t('enterValidAmount'))
+        return
+      }
+    }
     if (editingId) {
-      await updateBill(editingId, { name, amount: value, dueDay: day, categoryId })
+      await updateBill(editingId, { name, amount: value, dueDay: day, categoryId, varies })
+      if (paymentTx && Math.round(paidValue * 100) !== Math.round(Math.abs(paymentTx.amount) * 100)) {
+        await editTransaction(paymentTx.id, { amount: paidValue })
+      }
     } else {
-      await addBill({ name, amount: value, dueDay: day, categoryId })
+      await addBill({ name, amount: value, dueDay: day, categoryId, varies })
     }
     onDone?.()
   }
@@ -98,9 +117,42 @@ export default function AddBill({ prefill, editingId, onDone }) {
             setAmount(e.target.value)
             clear()
           }}
-          style={{ marginBottom: 0 }}
+          style={{ marginBottom: 12 }}
         />
+        <label className="row gap" style={{ fontSize: 14, gap: 10 }}>
+          <input type="checkbox" checked={varies} onChange={(e) => setVaries(e.target.checked)} />
+          {t('billVaries')}
+        </label>
+        {varies && (
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>
+            {t('billVariesNote')}
+          </p>
+        )}
       </div>
+
+      {paymentTx && (
+        <div className="card">
+          <label className="field-label" htmlFor="bill-paid-now">
+            {t('paidThisPeriod')} · {periodLabel}
+          </label>
+          <input
+            id="bill-paid-now"
+            type="text"
+            autoComplete="off"
+            inputMode="decimal"
+            placeholder={formatMoney(language, currency, prefill.amount, { decimals: 2 })}
+            value={paidNow}
+            onChange={(e) => {
+              setPaidNow(e.target.value)
+              clear()
+            }}
+            style={{ marginBottom: 6 }}
+          />
+          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+            {t('paidThisPeriodNote')}
+          </p>
+        </div>
+      )}
 
       {/* The details */}
       <div className="card">

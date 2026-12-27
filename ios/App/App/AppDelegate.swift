@@ -126,9 +126,32 @@ struct LogApplePayIntent: AppIntent {
     }
 }
 
+// "Log expense in GILD": for Siri, the Action Button or a Home Screen
+// shortcut. It asks how much and what for, and the expense lands in the same
+// inbox as Apple Pay, waiting on the dashboard to be checked like those.
+@available(iOS 16.0, *)
+struct LogExpenseIntent: AppIntent {
+    static var title: LocalizedStringResource = "Log expense in GILD"
+    static var description = IntentDescription("Adds an expense to GILD for you to check, by voice or from the Action Button.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Amount", requestValueDialog: "How much was it?") var amount: Double
+    @Parameter(title: "What for", requestValueDialog: "What was it for?") var note: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Log \(\.$amount) for \(\.$note)")
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try ApplePayInbox.append(amount: String(format: "%.2f", amount), merchant: note, card: "", via: "voice")
+        return .result(dialog: "Added to GILD for you to check.")
+    }
+}
+
 @available(iOS 16.0, *)
 struct GildShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: LogExpenseIntent(), phrases: ["Log an expense in \(.applicationName)", "Log expense in \(.applicationName)", "Add an expense to \(.applicationName)"], shortTitle: "Log expense", systemImageName: "plus.circle")
         AppShortcut(intent: LogApplePayIntent(), phrases: ["Log Apple Pay in \(.applicationName)"], shortTitle: "Log Apple Pay", systemImageName: "creditcard")
     }
 }
@@ -136,7 +159,7 @@ struct GildShortcuts: AppShortcutsProvider {
 enum ApplePayInbox {
     static let fileName = "gild-applepay-inbox.json"
 
-    static func append(amount: String, merchant: String, card: String) throws {
+    static func append(amount: String, merchant: String, card: String, via: String = "applepay") throws {
         let dir = try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let url = dir.appendingPathComponent(fileName)
         var items: [[String: String]] = []
@@ -150,7 +173,8 @@ enum ApplePayInbox {
             "at": iso.string(from: Date()),
             "amount": amount,
             "merchant": merchant,
-            "card": card
+            "card": card,
+            "via": via
         ])
         let out = try JSONSerialization.data(withJSONObject: items)
         try out.write(to: url, options: .atomic)

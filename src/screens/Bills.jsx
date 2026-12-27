@@ -1,12 +1,26 @@
+import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { billDateWithinPeriod, billAppliesTo, todayLocalDate } from '../db.js'
-import { formatMoney, localeFor, tf } from '../i18n.js'
+import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
 
 export default function Bills({ onAddBill, onEditBill, onPlan }) {
-  const { bills: allBills, categories, currency, language, selectedMonth, changeMonth, payDay, payBill, unpayBill, removeBill, periodLabel, t } =
-    useApp()
+  const {
+    bills: allBills,
+    transactions,
+    categories,
+    currency,
+    language,
+    selectedMonth,
+    changeMonth,
+    payDay,
+    payBill,
+    unpayBill,
+    removeBill,
+    periodLabel,
+    t
+  } = useApp()
   // Bills carry exact amounts (a €15.99 subscription must not read €16).
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const shortDate = (iso) =>
@@ -21,10 +35,69 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   // In date order within the pay period, so a bill due on the 1st of next
   // month sits after one due on the 25th of this one.
   const today = todayLocalDate()
+  // A paid bill shows what was actually paid: the payment's own row, which
+  // may have been entered at a different figure or corrected since.
+  const txById = Object.fromEntries(transactions.map((x) => [x.id, x]))
   const rows = bills
-    .map((b) => ({ b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment: b.payments[selectedMonth] }))
+    .map((b) => {
+      const payment = b.payments[selectedMonth]
+      const tx = payment?.transactionId ? txById[payment.transactionId] : null
+      const paidAmount = tx ? Math.abs(tx.amount) : b.amount
+      return { b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment, paidAmount }
+    })
     .sort((x, y) => x.date.localeCompare(y.date))
   const desktop = useDesktop()
+
+  // A bill whose amount changes asks what was paid before it's marked.
+  const [paying, setPaying] = useState(null) // { id, value, error }
+  const startPay = (b) => (b.varies ? setPaying({ id: b.id, value: '', error: false }) : payBill(b.id, selectedMonth))
+  const confirmPay = async (b) => {
+    const typed = paying?.value?.trim()
+    const value = typed ? parseAmount(typed, language) : b.amount
+    if (!(value > 0)) {
+      setPaying({ ...paying, error: true })
+      return
+    }
+    setPaying(null)
+    await payBill(b.id, selectedMonth, value)
+  }
+  const payKeys = (e, b) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      confirmPay(b)
+    } else if (e.key === 'Escape') setPaying(null)
+  }
+  const payInput = (b, extra) => (
+    <input
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      autoFocus
+      aria-label={t('amountPaid')}
+      aria-invalid={paying.error || undefined}
+      placeholder={String(b.amount)}
+      value={paying.value}
+      onChange={(e) => setPaying({ ...paying, value: e.target.value, error: false })}
+      onKeyDown={(e) => payKeys(e, b)}
+      {...extra}
+    />
+  )
+  const payButtons = (b) => (
+    <>
+      <button type="button" className="mini-button pay-confirm" onClick={() => confirmPay(b)}>
+        {t('paid')}
+      </button>
+      <button type="button" className="mini-button" onClick={() => setPaying(null)} aria-label={t('cancel')}>
+        <i className="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </>
+  )
+  // "€12.40 more than usual", or nothing when it matched.
+  const diffNote = (paidAmount, usual) => {
+    const diff = Math.round((paidAmount - usual) * 100) / 100
+    if (!diff) return ''
+    return tf(language, diff > 0 ? 'moreThanUsual' : 'lessThanUsual', { amount: money(Math.abs(diff)) })
+  }
 
   const confirmRemove = (b) => {
     if (window.confirm(`${t('confirmDeleteBill')} (${b.name})`)) removeBill(b.id)
@@ -35,7 +108,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
     // within the pay period, with an Overdue tag once its date has passed.
     const unpaid = rows.filter((r) => !r.payment)
     const paidRows = rows.filter((r) => r.payment)
-    const sum = (list) => list.reduce((n, r) => n + r.b.amount, 0)
+    const sum = (list) => list.reduce((n, r) => n + (r.payment ? r.paidAmount : r.b.amount), 0)
     const count = (n) => (n === 1 ? t('dkBillsOne') : tf(language, 'dkBillsN', { n }))
     return (
       <div className="screen">
@@ -58,7 +131,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
           <div className="dk-tile dk-tile-split">
             <div>
               <p className="l">{t('dkThisPeriod')}</p>
-              <p className="v">{money(total)}</p>
+              <p className="v">{money(sum(rows))}</p>
             </div>
             {onPlan && (
               <button type="button" className="secondary-button dk-inline-btn" onClick={onPlan}>
@@ -82,9 +155,10 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ b, date, payment }) => {
+                {rows.map(({ b, date, payment, paidAmount }) => {
                   const cat = categoryById[b.categoryId]
                   const late = !payment && date < today
+                  const askingPay = paying?.id === b.id && !payment
                   return (
                     <tr key={b.id} className="dk-row" onClick={() => onEditBill?.(b)}>
                       <td>
@@ -97,6 +171,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                             ></i>
                           </span>
                           <span className="dk-cat-name">{b.name}</span>
+                          {b.varies && !payment && <span className="varies-tag">{t('variesTag')}</span>}
                         </span>
                       </td>
                       <td className="nowrap" style={{ color: late ? 'var(--danger-text)' : 'var(--ink-2)' }}>
@@ -113,23 +188,41 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                           <span className="dim small">{t('dkNotYet')}</span>
                         )}
                       </td>
-                      <td className="r dk-amt" style={payment ? { color: 'var(--ink-3)' } : undefined}>
-                        {money(b.amount)}
+                      <td
+                        className="r dk-amt"
+                        style={payment ? { color: 'var(--ink-3)' } : undefined}
+                        onClick={askingPay ? (e) => e.stopPropagation() : undefined}
+                      >
+                        {askingPay ? payInput(b, { className: 'dk-pay-input' }) : money(payment ? paidAmount : b.amount)}
+                        {payment && diffNote(paidAmount, b.amount) && (
+                          <span className="dk-amt-note">{diffNote(paidAmount, b.amount)}</span>
+                        )}
                       </td>
                       <td className="r" onClick={(e) => e.stopPropagation()}>
                         <span className="dk-row-btns">
-                          {payment ? (
-                            <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>
-                              {t('undo')}
-                            </button>
+                          {askingPay ? (
+                            payButtons(b)
                           ) : (
-                            <button type="button" className="mini-button" onClick={() => payBill(b.id, selectedMonth)}>
-                              {t('markPaid')}
-                            </button>
+                            <>
+                              {payment ? (
+                                <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>
+                                  {t('undo')}
+                                </button>
+                              ) : (
+                                <button type="button" className="mini-button" onClick={() => startPay(b)}>
+                                  {t('markPaid')}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="mini-button"
+                                onClick={() => confirmRemove(b)}
+                                aria-label={t('confirmDeleteBill')}
+                              >
+                                <i className="ti ti-trash" aria-hidden="true"></i>
+                              </button>
+                            </>
                           )}
-                          <button type="button" className="mini-button" onClick={() => confirmRemove(b)} aria-label={t('confirmDeleteBill')}>
-                            <i className="ti ti-trash" aria-hidden="true"></i>
-                          </button>
                         </span>
                       </td>
                     </tr>
@@ -178,10 +271,52 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
       <p className="section-title">{t('bills')}</p>
       <div className="stack">
         {rows.length === 0 && <p className="muted">{t('noBillsYet')}</p>}
-        {rows.map(({ b, date, payment }) => {
+        {rows.map(({ b, date, payment, paidAmount }) => {
           const cat = categoryById[b.categoryId]
           const paid = Boolean(payment)
           const late = !paid && date < today
+          const badge = (
+            <div className="icon-badge" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
+              <i
+                className={`ti ${cat?.icon || 'ti-file-invoice'}`}
+                style={{ color: paid ? 'var(--success)' : late ? 'var(--danger-text)' : cat?.accent }}
+                aria-hidden="true"
+              ></i>
+            </div>
+          )
+          if (paying?.id === b.id && !paid) {
+            return (
+              <div key={b.id} className={`list-row ${late ? 'is-overdue' : ''}`}>
+                <div className="row gap" style={{ minWidth: 0 }}>
+                  {badge}
+                  <div style={{ minWidth: 0 }}>
+                    <p className="row-title">
+                      {b.name}
+                      <span className="varies-tag">{t('variesTag')}</span>
+                    </p>
+                    <p className={`row-sub${late ? ' overdue-line' : ''}`}>
+                      {late && <span className="overdue-tag">{t('dkOverdue')}</span>}
+                      {late ? shortDate(date) : tf(language, 'dkDueOn', { date: shortDate(date) })} ·{' '}
+                      {tf(language, 'usuallyAmount', { amount: money(b.amount) })}
+                    </p>
+                  </div>
+                </div>
+                <label className="field-label" htmlFor={`pay-${b.id}`} style={{ margin: '12px 0 6px' }}>
+                  {t('amountPaid')}
+                </label>
+                <div className="pay-edit">
+                  {payInput(b, { id: `pay-${b.id}` })}
+                  {payButtons(b)}
+                </div>
+                {paying.error && (
+                  <p className="error-text" role="alert" style={{ margin: '6px 0 0' }}>
+                    {t('enterValidAmount')}
+                  </p>
+                )}
+              </div>
+            )
+          }
+          const diff = paid ? diffNote(paidAmount, b.amount) : ''
           return (
             <div key={b.id} className={`row between list-row ${late ? 'is-overdue' : ''}`}>
               <button
@@ -190,28 +325,28 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                 style={{ flex: 1, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', padding: 0, minWidth: 0 }}
                 onClick={() => onEditBill?.(b)}
               >
-                <div className="icon-badge" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
-                  <i
-                    className={`ti ${cat?.icon || 'ti-file-invoice'}`}
-                    style={{ color: paid ? 'var(--success)' : late ? 'var(--danger-text)' : cat?.accent }}
-                    aria-hidden="true"
-                  ></i>
-                </div>
+                {badge}
                 <div style={{ minWidth: 0 }}>
-                  <p className="row-title">
-                    {b.name}
-                    {late && <span className="overdue-tag">{t('dkOverdue')}</span>}
-                  </p>
-                  <p className="row-sub" style={late ? { color: 'var(--danger-text)' } : undefined}>
-                    {paid
-                      ? `${t('paid')} · ${shortDate(payment.paidDate)}`
-                      : tf(language, late ? 'dkWasDue' : 'dkDueOn', { date: shortDate(date) })}
-                  </p>
+                  <p className="row-title">{b.name}</p>
+                  {/* Overdue sits on the date line, so a long name keeps its
+                      own line and the row stays the height of the others. */}
+                  {late ? (
+                    <p className="row-sub overdue-line">
+                      <span className="overdue-tag">{t('dkOverdue')}</span>
+                      {shortDate(date)}
+                    </p>
+                  ) : (
+                    <p className="row-sub">
+                      {paid
+                        ? `${t('paid')} · ${shortDate(payment.paidDate)}${diff ? ` · ${diff}` : ''}`
+                        : tf(language, 'dkDueOn', { date: shortDate(date) })}
+                    </p>
+                  )}
                 </div>
               </button>
               <div className="col-right">
                 <p className="row-amount" style={paid ? { color: 'var(--ink-3)' } : undefined}>
-                  {money(b.amount)}
+                  {money(paid ? paidAmount : b.amount)}
                 </p>
                 <div className="row gap">
                   {paid ? (
@@ -219,7 +354,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                       {t('undo')}
                     </button>
                   ) : (
-                    <button type="button" className="mini-button" onClick={() => payBill(b.id, selectedMonth)}>
+                    <button type="button" className="mini-button" onClick={() => startPay(b)}>
                       {t('markPaid')}
                     </button>
                   )}

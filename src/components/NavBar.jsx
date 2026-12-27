@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { cloud } from '../cloud/index.js'
+import { usePresence } from '../usePresence.js'
 import { useCloudStatus } from '../cloud/useCloud.js'
 
 // App chrome: a fixed top bar (hamburger + wordmark) and a slide-in
@@ -13,6 +14,8 @@ export default function NavBar({ active, onChange, desktop, onAdd }) {
   const [open, setOpen] = useState(false)
   const burgerRef = useRef(null)
   const drawerRef = useRef(null)
+  // Stays drawn while it slides back out.
+  const [drawn, closing] = usePresence(open, 260)
 
   const items = [
     { key: 'dashboard', label: t('navDashboard'), icon: 'ti-home' },
@@ -106,10 +109,10 @@ export default function NavBar({ active, onChange, desktop, onAdd }) {
         )}
       </header>
 
-      {open && (
+      {drawn && (
         <>
-          <div className="drawer-scrim" onClick={() => setOpen(false)} />
-          <nav className="drawer" aria-label={t('navigation')} ref={drawerRef}>
+          <div className={`drawer-scrim ${closing ? 'is-leaving' : ''}`} onClick={() => setOpen(false)} />
+          <nav className={`drawer ${closing ? 'is-leaving' : ''}`} aria-label={t('navigation')} ref={drawerRef}>
             <div className="drawer-head">
               <span className="wordmark">GILD</span>
             </div>

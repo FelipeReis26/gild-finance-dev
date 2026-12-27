@@ -322,7 +322,11 @@ export default function App() {
             if (overlay) dirty.current = true
           }}
         >
-          {!desktop && overlayEl}
+          {!desktop && overlay && (
+            <div className="overlay-in" key={overlay}>
+              {overlayEl}
+            </div>
+          )}
           {desktop && overlay && (
             <DeskDialog onCancel={cancelOverlay} wide={overlay === 'plan' || overlay === 'trip'}>
               {overlayEl}

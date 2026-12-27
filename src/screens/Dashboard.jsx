@@ -29,6 +29,17 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   if (!summary) return <p className="muted">Loading</p>
 
   const money = (v, decimals = 0) => formatMoney(language, currency, v, { decimals })
+  // The dial's figure steps down a size when it gets long, so a very large
+  // balance stays clear of the 3 and 9 o'clock marks.
+  const heroAmount = (value) => {
+    const text = money(value)
+    const len = text.replace(/[\s\u2060]/g, '').length
+    return (
+      <p className={`hero-amount ${len > 12 ? 'is-longer' : len > 9 ? 'is-long' : ''}`} style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
+        {text}
+      </p>
+    )
+  }
 
   // --- Pay-period burn-down -------------------------------------------
   // How a family actually thinks between paychecks: what's left, and how
@@ -211,9 +222,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           {useFree ? (
             <div className="dial-center">
               <p className="engraved">{over ? t('overBy') : t('freeUntilPayday')}</p>
-              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
-                {money(Math.abs(left))}
-              </p>
+              {heroAmount(Math.abs(left))}
               <p className="dial-sub">
                 {staleAge
                   ? tf(language, 'balanceAgeSub', { name: staleAge.name, n: staleAge.ageDays })
@@ -227,9 +236,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           ) : safe ? (
             <div className="dial-center">
               <p className="engraved">{over ? t('overBy') : showDaily ? t('safeToSpendToday') : t('safeToSpend')}</p>
-              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
-                {money(showDaily ? perDay : Math.abs(left))}
-              </p>
+              {heroAmount(showDaily ? perDay : Math.abs(left))}
               <p className="dial-sub">
                 {showDaily
                   ? `${money(left)} ${t('untilDate')} ${endLabel} · ${daysRemaining} ${daysWord}`
@@ -241,9 +248,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           ) : (
             <div className="dial-center">
               <p className="engraved">{over ? t('overspent') : t('leftToSpend')}</p>
-              <p className="hero-amount" style={{ color: over ? 'var(--danger)' : 'var(--gold)' }}>
-                {money(Math.abs(left))}
-              </p>
+              {heroAmount(Math.abs(left))}
               <p className="dial-sub">
                 {periodState}
                 {isCurrent && perDay != null && !over ? ` · ${money(perDay)}/${t('perDay')}` : ''}
@@ -328,17 +333,20 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           >
             <svg viewBox="0 0 64 64" aria-hidden="true">
               <circle cx="32" cy="32" r={r} fill="none" stroke="var(--rule-soft)" strokeWidth="4" />
-              <circle
-                cx="32"
-                cy="32"
-                r={r}
-                fill="none"
-                stroke="var(--gold)"
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeDasharray={`${circ * p.fraction} ${circ}`}
-                transform="rotate(-90 32 32)"
-              />
+              {/* nothing drawn at 0%: a round cap on an empty arc is a lone dot */}
+              {p.fraction > 0 && (
+                <circle
+                  cx="32"
+                  cy="32"
+                  r={r}
+                  fill="none"
+                  stroke="var(--gold)"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={`${circ * p.fraction} ${circ}`}
+                  transform="rotate(-90 32 32)"
+                />
+              )}
               <text x="32" y="36.5" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="var(--ink)">
                 {Math.round(p.fraction * 100)}%
               </text>
@@ -417,17 +425,19 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                       )
                     })}
                     <circle cx="32" cy="32" r={r} fill="none" stroke="var(--rule-soft)" strokeWidth="4" />
-                    <circle
-                      cx="32"
-                      cy="32"
-                      r={r}
-                      fill="none"
-                      stroke={isOver ? 'var(--danger)' : 'var(--gold)'}
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                      strokeDasharray={`${circ * frac} ${circ}`}
-                      transform="rotate(-90 32 32)"
-                    />
+                    {frac > 0 && (
+                      <circle
+                        cx="32"
+                        cy="32"
+                        r={r}
+                        fill="none"
+                        stroke={isOver ? 'var(--danger)' : 'var(--gold)'}
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        strokeDasharray={`${circ * frac} ${circ}`}
+                        transform="rotate(-90 32 32)"
+                      />
+                    )}
                     <text x="32" y="36.5" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="var(--ink)">
                       {Math.round((c.spent / c.effectiveBudget) * 100)}%
                     </text>

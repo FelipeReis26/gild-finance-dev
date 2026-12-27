@@ -37,7 +37,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.4.0'
+const APP_VERSION = '2.5.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -1157,8 +1157,35 @@ export async function updateTransaction(txId, updates) {
     finalUpdates.amount = toCents(finalUpdates.amount)
   }
   const touchesAutoLink = 'amount' in finalUpdates || 'categoryId' in finalUpdates
+  // A payment that a savings or debt bill made moved that bill's own card,
+  // not a category link. Correcting its amount moves the card by the new
+  // figure instead; without this the card entry was taken off and never put
+  // back, because the category has no link to re-derive it from.
+  const potBill =
+    touchesAutoLink &&
+    tx.autoBalanceEntryId &&
+    loadBillsRaw().find(
+      (b) => b.balanceAccountId === tx.autoBalanceAccountId && Object.values(b.payments || {}).some((p) => p.transactionId === tx.id)
+    )
   if (touchesAutoLink) reverseAutoBalance(tx)
   Object.assign(tx, finalUpdates)
+  if (potBill) {
+    const balances = loadBalancesRaw()
+    const pot = balances.find((a) => a.id === potBill.balanceAccountId)
+    if (pot && (pot.type === 'savings' || pot.type === 'debt')) {
+      const entry = addPotEntry(pot, tx.amount, tx.date)
+      save(KEYS.balances, balances)
+      tx.autoBalanceEntryId = entry.id
+    } else {
+      delete tx.autoBalanceAccountId
+      delete tx.autoBalanceEntryId
+    }
+    const flaggedPot = withTransferFlag(tx, loadCategoriesRaw())
+    delete tx.transfer
+    Object.assign(tx, flaggedPot)
+    save(KEYS.transactions, list)
+    return toDisplayTransaction(tx)
+  }
   // re-derive, so recategorising into (or out of) a transfer category keeps the
   // flag and the category telling the same story
   const flagged = withTransferFlag(tx, loadCategoriesRaw())
@@ -1281,7 +1308,7 @@ export async function getBills() {
   return loadBillsRaw().map(toDisplayBill)
 }
 
-export async function addBill({ name, amount, categoryId, dueDay }) {
+export async function addBill({ name, amount, categoryId, dueDay, varies }) {
   const list = loadBillsRaw()
   const record = {
     id: id(),
@@ -1292,7 +1319,10 @@ export async function addBill({ name, amount, categoryId, dueDay }) {
     payments: {},
     // A bill added today starts this pay period; without this it read as
     // unpaid in every period before it existed.
-    startPeriod: currentPeriodKey(await getPayDay())
+    startPeriod: currentPeriodKey(await getPayDay()),
+    // An electric bill comes in at a different figure each month: Mark paid
+    // then asks what was actually paid instead of recording the usual amount.
+    ...(varies ? { varies: true } : {})
   }
   list.push(record)
   save(KEYS.bills, list)
@@ -1342,10 +1372,13 @@ function addPotEntry(pot, cents, date) {
   return entry
 }
 
-export async function markBillPaid(billId, monthPrefix) {
+// paidAmount (display units, optional): what was actually paid, for a bill
+// whose amount changes. Without it the bill's usual amount is recorded.
+export async function markBillPaid(billId, monthPrefix, paidAmount) {
   const bills = loadBillsRaw()
   const bill = bills.find((b) => b.id === billId)
   if (!bill) return null
+  const cents = paidAmount > 0 ? toCents(paidAmount) : bill.amount
 
   const payDay = await getPayDay()
   const isCurrentPeriod = monthPrefix === currentPeriodKey(payDay)
@@ -1366,7 +1399,7 @@ export async function markBillPaid(billId, monthPrefix) {
     const balances = loadBalancesRaw()
     const pot = balances.find((a) => a.id === bill.balanceAccountId)
     if (pot && (pot.type === 'savings' || pot.type === 'debt')) {
-      const entry = addPotEntry(pot, bill.amount, paidDate)
+      const entry = addPotEntry(pot, cents, paidDate)
       save(KEYS.balances, balances)
       extra.autoBalanceAccountId = pot.id
       extra.autoBalanceEntryId = entry.id
@@ -1374,7 +1407,7 @@ export async function markBillPaid(billId, monthPrefix) {
   }
 
   const record = await addTransaction({
-    amount: fromCents(bill.amount),
+    amount: fromCents(cents),
     categoryId: bill.categoryId,
     date: paidDate,
     note: bill.name,

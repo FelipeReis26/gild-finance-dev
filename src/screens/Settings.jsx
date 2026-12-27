@@ -4,6 +4,7 @@ import { isNativeApp, saveBackupFile } from '../deviceStore.js'
 import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, cleanImportRows, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
 import { languageOptions, localeFor, formatMoney, parseAmount, tf } from '../i18n.js'
 import { changelog } from '../changelog.js'
+import { openSubView, closeSubView, forgetSubView } from '../subview.js'
 import { reminderPermission, askReminderPermission } from '../reminders.js'
 import { getReminderSettings, setReminderSettings } from '../db.js'
 import { tripShare } from '../tripsy.js'
@@ -454,6 +455,10 @@ function CategoriesScreen({ onBack, t }) {
   const [newIcon, setNewIcon] = useState(iconOptions[0])
   const [newKind, setNewKind] = useState('expense')
   const [error, setError] = useState('')
+  // Renaming keeps the same category, so its transactions, budget and links
+  // all stay. Before this the only way was delete and re-add, which split
+  // the history in two.
+  const [editing, setEditing] = useState(null) // { id, name, icon, error }
 
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const incomeCategories = categories.filter((c) => c.kind === 'income' && !c.archived)
@@ -483,16 +488,87 @@ function CategoriesScreen({ onBack, t }) {
     await removeCategory(cat.id)
   }
 
+  async function saveEdit() {
+    const name = editing.name.trim()
+    if (!name) {
+      setEditing({ ...editing, error: true })
+      return
+    }
+    await editCategory(editing.id, { name, icon: editing.icon })
+    setEditing(null)
+  }
+
+  function renderEditRow(c) {
+    return (
+      <div key={c.id} className="cat-row" style={{ alignItems: 'flex-start' }}>
+        <div className="cat-icon" style={{ background: c.tint, borderColor: c.borderTint }}>
+          <i className={`ti ${editing.icon}`} style={{ color: c.accent, fontSize: 16 }} aria-hidden="true"></i>
+        </div>
+        <div className="cat-body">
+          <label className="field-label" htmlFor={`cat-name-${c.id}`}>
+            {t('categoryName')}
+          </label>
+          <input
+            id={`cat-name-${c.id}`}
+            type="text"
+            autoComplete="off"
+            value={editing.name}
+            aria-invalid={editing.error || undefined}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value, error: false })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                saveEdit()
+              } else if (e.key === 'Escape') setEditing(null)
+            }}
+          />
+          {editing.error && <p className="error-text">{t('newCategoryName')}</p>}
+          <p className="field-label">{t('icon')}</p>
+          <div className="icon-grid category-grid">
+            {iconOptions.map((icon) => (
+              <button
+                type="button"
+                key={icon}
+                className={editing.icon === icon ? 'category-chip category-chip-active' : 'category-chip'}
+                onClick={() => setEditing({ ...editing, icon })}
+                aria-pressed={editing.icon === icon}
+              >
+                <i className={`ti ${icon}`} aria-hidden="true"></i>
+              </button>
+            ))}
+          </div>
+          <div className="cat-edit-actions">
+            <button type="button" className="secondary-button" onClick={() => setEditing(null)}>
+              {t('cancel')}
+            </button>
+            <button type="button" className="primary-button" onClick={saveEdit}>
+              {t('save')}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   function renderCategoryRow(c, showBudget) {
+    if (editing?.id === c.id) return renderEditRow(c)
     return (
       <div key={c.id} className="cat-row" style={{ alignItems: 'flex-start' }}>
         <div className="cat-icon" style={{ background: c.tint, borderColor: c.borderTint }}>
           <i className={`ti ${c.icon}`} style={{ color: c.accent, fontSize: 16 }} aria-hidden="true"></i>
         </div>
         <div className="cat-body">
-          <p className="row-title" style={{ marginBottom: 6 }}>
-            {c.name}
-          </p>
+          <div className="cat-name-row">
+            <p className="row-title">{c.name}</p>
+            <button
+              type="button"
+              className="mini-button cat-pencil"
+              aria-label={`${t('renameCategory')} ${c.name}`}
+              onClick={() => setEditing({ id: c.id, name: c.name, icon: c.icon, error: false })}
+            >
+              <i className="ti ti-pencil" aria-hidden="true"></i>
+            </button>
+          </div>
           {showBudget && (
             <>
               <input
@@ -675,6 +751,9 @@ function ApplePayScreen({ onBack, t }) {
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 12 }}>
         {t('applePayOnlyApplePay')}
+      </p>
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        {t('voiceExpenseNote')}
       </p>
       {seen.length > 0 && (
         <>
@@ -1354,7 +1433,15 @@ function SubScreenSwipeWrapper({ onBack, children }) {
 export default function Settings({ initialView }) {
   const { t } = useApp()
   const [view, setView] = useState(initialView || 'menu')
-  const back = () => setView('menu')
+  const back = () => {
+    setView('menu')
+    closeSubView()
+  }
+  const open = (next) => {
+    setView(next)
+    openSubView(() => setView('menu'))
+  }
+  useEffect(() => forgetSubView, [])
 
   if (view === 'cloud')
     return (
@@ -1429,5 +1516,5 @@ export default function Settings({ initialView }) {
       </SubScreenSwipeWrapper>
     )
 
-  return <MenuScreen onOpen={setView} t={t} />
+  return <MenuScreen onOpen={open} t={t} />
 }

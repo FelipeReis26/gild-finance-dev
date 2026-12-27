@@ -919,6 +919,18 @@ input[type='date'] {
   color: var(--text-secondary);
 }
 
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  height: 100px;
+}
+.trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 80px;
+}
 .trend-bar {
   flex: 1;
   display: flex;
@@ -1204,6 +1216,103 @@ input[type='date'] {
   color: var(--danger-text);
   vertical-align: 1px;
   white-space: nowrap;
+}
+
+/* Overdue sits on the date line instead of beside the name, so a long name
+   keeps its own line and the row stays the height of the others. */
+.row-sub.overdue-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--danger-text);
+  white-space: nowrap;
+}
+.overdue-line .overdue-tag {
+  margin-left: 0;
+}
+
+/* A bill whose amount changes: Mark paid opens an amount field in the row */
+.varies-tag {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.pay-edit {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pay-edit input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+.mini-button.pay-confirm {
+  padding: 0 16px;
+  color: var(--gold-light);
+  border-color: var(--rule-gold);
+  font-weight: 700;
+}
+.dk-pay-input {
+  width: 96px;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  text-align: right;
+}
+.dk-amt-note {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+/* Settings, Categories: the name with a pencil to rename it */
+.cat-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.cat-name-row .row-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.mini-button.cat-pencil {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border-color: transparent;
+  color: var(--ink-3);
+  font-size: 16px;
+  margin: -12px -10px -12px 0;
+}
+.cat-edit-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.cat-edit-actions button {
+  flex: 1;
+  height: 48px;
+  min-height: 48px;
+  margin: 0;
 }
 
 /* A transfer between the person's own accounts: present in the ledger for
@@ -2716,7 +2825,92 @@ html.dk-locked {
   height: auto;
   aspect-ratio: 1;
 }
+/* Desktop dashboard: both columns end level. The left column's tiles share
+   the spare height (their rows spread out); on the right, Accounts and
+   Budgets keep their size and the trend chart and the rings take it. */
+.dk-dash .dk-grid {
+  align-items: stretch;
+}
+.dk-dash .dk-col.span-5 > * {
+  flex: 1 1 auto;
+}
+.dk-dash .dk-col.span-7 > .dk-pane-card {
+  flex: 0 0 auto;
+}
+.dk-dash .dk-col.span-7 > .dk-trend {
+  flex: 2 1 auto;
+}
+.dk-dash .dk-col.span-7 > .dk-rings {
+  flex: 1 1 auto;
+}
+.dk-dash .dk-pane-card,
+.dk-dash .dk-dial-pane {
+  display: flex;
+  flex-direction: column;
+}
+.dk-dash .dk-col.span-5 .dk-pane-card > :not(.dk-pane-h) {
+  flex: 1 1 auto;
+}
+.dk-dash .dk-pane-card > .goal-card {
+  display: flex;
+  align-items: center;
+}
+.dk-dash .dk-col.span-5 .dk-pane-card > .card:not(.goal-card) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.dk-dash .dk-dial-pane .hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.dk-dash .dk-trend {
+  display: flex;
+  flex-direction: column;
+}
+.dk-dash .dk-trend > .card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.dk-dash .trend-chart {
+  flex: 1;
+  height: auto;
+  min-height: 100px;
+}
+.dk-dash .trend-bar {
+  height: 100%;
+  justify-content: flex-end;
+}
+.dk-dash .trend-bars {
+  flex: 1;
+  height: auto;
+}
+.dk-rings {
+  display: grid;
+  gap: 20px;
+}
+.dk-rings.is-two {
+  grid-template-columns: 1fr 1fr;
+}
+.dk-rings > .card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dk-rings .gauge-wrap {
+  flex: 1;
+  align-items: center;
+}
+
 @media (max-width: 1179px) {
+  /* half and half: a ring is too wide to share the narrower column */
+  .dk-rings.is-two {
+    grid-template-columns: 1fr;
+  }
   .dk-grid .span-5,
   .dk-grid .span-7 {
     grid-column: span 6;

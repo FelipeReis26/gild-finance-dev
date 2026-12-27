@@ -493,7 +493,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                   </span>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, height: 100 }}>
+              {/* Bar heights are shares of the chart, so the desktop can make
+                  the chart taller to fill its column. */}
+              <div className="trend-chart">
                 {monthTrend.map((m) => {
                   const max = Math.max(...monthTrend.map((x) => Math.max(x.total, x.income)), 1)
                   const hExpense = Math.max(4, Math.round((m.total / max) * 80))
@@ -509,12 +511,12 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                         'spent'
                       )} ${money(m.total)}`}
                     >
-                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 80 }}>
+                      <div className="trend-bars">
                         <div
-                          style={{ width: 14, height: hIncome, background: 'var(--credit)', opacity: isSel ? 1 : 0.5, borderRadius: 2 }}
+                          style={{ width: 14, height: `${(hIncome / 80) * 100}%`, background: 'var(--credit)', opacity: isSel ? 1 : 0.5, borderRadius: 2 }}
                         />
                         <div
-                          style={{ width: 14, height: hExpense, background: 'var(--debit)', opacity: isSel ? 1 : 0.5, borderRadius: 2 }}
+                          style={{ width: 14, height: `${(hExpense / 80) * 100}%`, background: 'var(--debit)', opacity: isSel ? 1 : 0.5, borderRadius: 2 }}
                         />
                       </div>
                       <span
@@ -634,9 +636,10 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   )
 
   if (desktop) {
-    // Two columns that fill independently, so a tall one leaves no gap in
-    // the other: the dial, goals and running totals on the left; accounts,
-    // budgets and the trend on the right. Categories run across the bottom.
+    // Two columns: the dial, goals and running totals on the left; accounts,
+    // budgets, the trend and the two breakdown rings (side by side) on the
+    // right. Both columns end level: the tiles on the shorter side grow to
+    // fill it (see .dk-dash in styles.css). Categories run across the bottom.
     const pane = (title, link, body, extra = '') => (
       <section className={`card dk-pane-card ${extra}`}>
         <div className="dk-pane-h">
@@ -694,8 +697,12 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 )}
               </div>
             )}
-            {(showInsights || !trendCard) && spendRing}
-            {(showInsights || !trendCard) && incomeRing}
+            {(showInsights || !trendCard) && (spendRing || incomeRing) && (
+              <div className={`dk-rings${spendRing && incomeRing ? ' is-two' : ''}`}>
+                {spendRing}
+                {incomeRing}
+              </div>
+            )}
           </div>
           <section className="card dk-pane-card dk-categories span-12" ref={categoriesRef}>
             {categoryList}

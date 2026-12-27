@@ -267,8 +267,8 @@ export function AppProvider({ children }) {
   )
 
   const payBill = useCallback(
-    async (billId, month) => {
-      await db.markBillPaid(billId, month || selectedMonth)
+    async (billId, month, amount) => {
+      await db.markBillPaid(billId, month || selectedMonth, amount)
       await refresh()
     },
     [refresh, selectedMonth]

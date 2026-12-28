@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { cleanPin, dotCount } from '../pin.js'
+import { cleanPin, PIN_LENGTH } from '../pin.js'
 
-// A PIN typed as a row of dots: four to start, one more for each number past
-// four. The real field sits invisibly on top, so the number pad, paste and
+// A PIN typed as a row of dots, one per number, so it's clear how many to
+// type (6 for a new PIN). The real field sits invisibly on top, so the number pad, paste and
 // screen readers work as normal, and anything that isn't a number is dropped.
-export default function PinField({ value, onChange, label, max = 8, autoFocus, onEnter, className = '' }) {
+export default function PinField({ value, onChange, label, length = PIN_LENGTH, autoFocus, onEnter, className = '' }) {
   const [focus, setFocus] = useState(false)
-  const dots = dotCount(value.length)
+  const max = length
+  const dots = length
   return (
     <div className={`pin-field${focus ? ' is-focus' : ''} ${className}`.trim()}>
       <input

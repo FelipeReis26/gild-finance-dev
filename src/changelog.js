@@ -1,6 +1,17 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.7.0',
+    summary: 'Forgot PIN, two step sign in and a new opening',
+    changes: [
+      'Forgot PIN on the lock screen: sign in to your Gild account again with your password, and the code from your authenticator app if two step sign in is on, then pick a new PIN',
+      'Two step sign in in Security: scan a QR code with an authenticator app, and signing in to your Gild account then asks for its 6 number code too',
+      'A new PIN is exactly 6 numbers, with 6 dots so it\'s clear how many to type. A PIN set before still works with its own number of dots',
+      'Opening Gild starts from the gold diamond, winds a watch ring in around it and settles GILD underneath, then eases into your dashboard. About a second longer than before, and just a fade with Reduce Motion',
+      'On a device with no Gild account, Forgot PIN offers to clear Gild on that device, after a second check'
+    ]
+  },
+  {
     version: '2.6.1',
     summary: 'A clearer PIN',
     changes: [

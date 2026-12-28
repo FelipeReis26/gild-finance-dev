@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { loadDeviceData, isNativeApp } from './deviceStore.js'
 import './styles.css'
+import { splashWait, hideSplash } from './splash.js'
 
 // On the iPhone app, saved data has to be back in localStorage before db.js
 // loads (it reads and migrates it on import), so App is imported only after.
@@ -11,9 +12,16 @@ import './styles.css'
 // shows until you're signed in and your data has come down.
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
+// The first screen waits for the splash to have played, then the splash goes.
+async function show(element) {
+  await splashWait()
+  root.render(element)
+  hideSplash()
+}
+
 async function showApp() {
   const { default: App } = await import('./App.jsx')
-  root.render(
+  await show(
     <React.StrictMode>
       <App />
     </React.StrictMode>
@@ -36,13 +44,18 @@ loadDeviceData()
         }
         showApp()
       }
-      root.render(<CloudSignIn onDone={onDone} />)
+      show(<CloudSignIn onDone={onDone} />)
     }
     // On a computer, until you're signed in, Gild suggests opening it on
     // your phone first; "Continue anyway" goes on to sign in.
     if (isMobileDevice()) return signIn()
     const { default: MobileGuard } = await import('./screens/MobileGuard.jsx')
-    root.render(<MobileGuard onContinue={signIn} />)
+    show(<MobileGuard onContinue={signIn} />)
+  })
+  .catch((err) => {
+    // never leave the splash covering a failed start
+    console.error('Gild: starting failed', err)
+    hideSplash()
   })
 
 function isMobileDevice() {

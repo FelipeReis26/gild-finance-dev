@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { cloud } from '../cloud/index.js'
 import { isNativeApp } from '../deviceStore.js'
 import { t as translate, tf } from '../i18n.js'
+import CodeField from '../components/CodeField.jsx'
+import { CODE_LENGTH } from '../pin.js'
 
 // Sign in, create an account, reset a password, and the questions that come
 // right after signing in (upload this device's data, keep which copy, lock
@@ -45,6 +47,7 @@ export default function CloudSignIn({ onDone, inline = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [counts, setCounts] = useState(null)
+  const [authCode, setAuthCode] = useState('')
   // The emailed reset link signs in for one purpose: choosing a new password.
   useEffect(() => cloud.subscribe((s) => s.recovery && setMode('newPassword')), [])
 
@@ -64,11 +67,24 @@ export default function CloudSignIn({ onDone, inline = false }) {
 
   const afterSignIn = (res) => {
     if (res.next === 'done') return onDone?.()
+    if (res.next === 'code') {
+      setAuthCode('')
+      return setMode('code')
+    }
     setCounts(res)
     setMode(res.next === 'relock' && !res.localCount ? 'relockNoData' : res.next)
   }
 
   const signIn = act(async () => afterSignIn(await cloud.signIn(email.trim(), password)))
+  const sendCode = act(async () => {
+    if (authCode.length < CODE_LENGTH) throw new Error(t('codeTooShort'))
+    try {
+      afterSignIn(await cloud.finishSignIn(password, authCode))
+    } catch (err) {
+      setAuthCode('')
+      throw err?.code === 'wrong_code' ? new Error(t('wrongCode')) : err
+    }
+  })
   const signUp = act(async () => {
     if (password.length < 8) throw new Error(t('passwordHint'))
     const res = await cloud.signUp(email.trim(), password)
@@ -178,6 +194,25 @@ export default function CloudSignIn({ onDone, inline = false }) {
         )}
         <button type="button" className="secondary-button cloud-full" onClick={act(async () => { await cloud.signOut(); setMode('signin') })} disabled={busy}>{t('backToSignIn')}</button>
       </div>
+    )
+
+  if (mode === 'code')
+    return shell(
+      <>
+        {mark}
+        <form className="card" onSubmit={sendCode} noValidate>
+          <p className="row-title" style={{ fontSize: 16 }}>{t('signInCodeTitle')}</p>
+          <p className="row-sub" style={{ margin: '4px 0 16px' }}>{t('signInCodeSub')}</p>
+          <label className="field-label">{t('authCode')}</label>
+          <CodeField value={authCode} onChange={(v) => { setAuthCode(v); setError('') }} label={t('authCode')} autoFocus onEnter={sendCode} />
+          <p className="pin-hint">{t('authCodeHint')}</p>
+          {errorLine}
+          <button type="submit" className="primary-button" disabled={busy}>{busy ? t('working') : t('continueButton')}</button>
+          <div className="cloud-links">
+            <button type="button" className="cloud-link" onClick={() => { setPassword(''); setAuthCode(''); setError(''); setMode('signin') }}>{t('backToSignIn')}</button>
+          </div>
+        </form>
+      </>
     )
 
   if (mode === 'confirm' || mode === 'resetSent' || mode === 'newPasswordDone')

@@ -12,7 +12,8 @@ import { getApplePaySettings, setApplePayCard } from '../db.js'
 import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
 import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
 import PinField from '../components/PinField.jsx'
-import { isValidPin, isLegacyCode } from '../pin.js'
+import { isValidPin, isLegacyCode, pinLength, CODE_LENGTH, groupKey, safeSvgUrl } from '../pin.js'
+import CodeField from '../components/CodeField.jsx'
 import { periodCsv } from '../exportCsv.js'
 import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
@@ -1099,6 +1100,7 @@ function SecurityScreen({ onBack, t }) {
   const [hasCode, setHasCode] = useState(null)
   // a passcode set before PINs were numbers only can still be typed to change it
   const [legacyCode, setLegacyCode] = useState(false)
+  const [storedLength, setStoredLength] = useState(6)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -1113,6 +1115,7 @@ function SecurityScreen({ onBack, t }) {
     getPasscode().then((code) => {
       setHasCode(!!code)
       setLegacyCode(isLegacyCode(code))
+      setStoredLength(pinLength(code))
     })
     biometricStatus().then(setBio)
   }, [])
@@ -1151,6 +1154,7 @@ function SecurityScreen({ onBack, t }) {
     await setPasscode(next)
     setHasCode(true)
     setLegacyCode(false)
+    setStoredLength(next.length)
     setCurrent('')
     setNext('')
     setConfirm('')
@@ -1201,6 +1205,7 @@ function SecurityScreen({ onBack, t }) {
           )}
         </div>
       )}
+      <TwoStepCard t={t} />
       <form
         className="card"
         noValidate
@@ -1221,7 +1226,7 @@ function SecurityScreen({ onBack, t }) {
             {legacyCode ? (
               <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label={t('currentPasscode')} />
             ) : (
-              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} max={12} className="has-gap" />
+              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} length={storedLength} className="has-gap" />
             )}
           </>
         )}
@@ -1254,6 +1259,134 @@ function SecurityScreen({ onBack, t }) {
           </button>
         )}
       </form>
+    </div>
+  )
+}
+
+// Two step sign in: a code from an authenticator app when signing in to the
+// Gild account or resetting the PIN. Only shown while signed in to an account.
+function TwoStepCard({ t }) {
+  const status = useCloudStatus()
+  const signedIn = cloud.configured && !['signedOut', 'locked', 'off'].includes(status.state)
+  const [on, setOn] = useState(null) // null = checking
+  const [setup, setSetup] = useState(null) // { factorId, qr, secret } while turning on
+  const [turningOff, setTurningOff] = useState(false)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+
+  useEffect(() => {
+    if (!signedIn) return
+    let live = true
+    cloud
+      .twoStepStatus()
+      .then((s) => live && setOn(s.on))
+      .catch(() => live && setOn(null))
+    return () => {
+      live = false
+    }
+  }, [signedIn])
+
+  if (!signedIn || on === null) return null
+
+  const run = async (fn) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (err) {
+      setCode('')
+      setError(err?.code === 'wrong_code' ? t('wrongCode') : friendlyError(err, t))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const start = () =>
+    run(async () => {
+      setDone('')
+      if (on) return setTurningOff(true)
+      setSetup(await cloud.startTwoStep())
+    })
+  const cancel = () => {
+    if (setup) cloud.cancelTwoStep(setup.factorId)
+    setSetup(null)
+    setTurningOff(false)
+    setCode('')
+    setError('')
+  }
+  const confirm = (e) => {
+    e?.preventDefault?.()
+    if (code.length < CODE_LENGTH) return setError(t('codeTooShort'))
+    run(async () => {
+      if (setup) {
+        await cloud.finishTwoStep(setup.factorId, code)
+        setOn(true)
+        setSetup(null)
+        setDone(t('twoStepNowOn'))
+      } else {
+        await cloud.turnOffTwoStep(code)
+        setOn(false)
+        setTurningOff(false)
+        setDone(t('twoStepNowOff'))
+      }
+      setCode('')
+    })
+  }
+
+  if (setup || turningOff)
+    return (
+      <form className="card" onSubmit={confirm} noValidate>
+        <p className="pin-title">{setup ? t('twoStepSetupTitle') : t('twoStepOffTitle')}</p>
+        {setup ? (
+          <>
+            <ol className="step-list">
+              <li>{t('twoStepStep1')}</li>
+              <li>{t('twoStepStep2')}</li>
+              <li>{t('twoStepStep3')}</li>
+            </ol>
+            <img className="twostep-qr" src={safeSvgUrl(setup.qr)} alt="" />
+            <p className="twostep-key">{groupKey(setup.secret)}</p>
+          </>
+        ) : (
+          <p className="pin-sub">{t('twoStepOffSub')}</p>
+        )}
+        <CodeField value={code} onChange={(v) => { setCode(v); setError('') }} label={t('authCode')} autoFocus={!setup} onEnter={confirm} />
+        <p className="pin-hint">{t('authCodeHint')}</p>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <button type="submit" className="primary-button" style={{ margin: '0 0 8px' }} disabled={busy}>
+          {busy ? t('working') : setup ? t('turnOn') : t('turnOff')}
+        </button>
+        <button type="button" className="secondary-button" style={{ width: '100%', margin: 0 }} onClick={cancel} disabled={busy}>
+          {t('cancel')}
+        </button>
+      </form>
+    )
+
+  return (
+    <div className="card">
+      <div className="row between" style={{ gap: 12 }}>
+        <div>
+          <p className="row-title">{t('twoStep')}</p>
+          <p className="row-sub" style={{ marginTop: 3 }}>{t('twoStepNote')}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={t('twoStep')}
+          className={`switch ${on ? 'is-on' : ''}`}
+          onClick={start}
+          disabled={busy}
+        />
+      </div>
+      {(error || done) && (
+        <p className={error ? 'error-text' : 'ok-text'} role="status" style={{ margin: '10px 0 0' }}>
+          {error || done}
+        </p>
+      )}
     </div>
   )
 }

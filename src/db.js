@@ -11,6 +11,7 @@
 // about it or change.
 
 import { localeFor } from './i18n.js'
+import { cleanFx } from './fx.js'
 
 const KEYS = {
   transactions: 'ft_transactions',
@@ -23,6 +24,7 @@ const KEYS = {
   payDay: 'ft_payday',
   onboarded: 'ft_onboarded',
   merchantMap: 'ft_merchant_map',
+  shopRules: 'ft_shop_rules',
   cash: 'ft_cash',
   accounts: 'ft_accounts',
   a2hsDismissed: 'ft_a2hs_dismissed',
@@ -37,7 +39,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.5.0'
+const APP_VERSION = '2.6.1'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -277,6 +279,12 @@ function cachedBounds(periodKey, payDay) {
     boundsCache.set(key, b)
   }
   return b
+}
+
+// The period's first and last day as YYYY-MM-DD.
+export function periodIsoBounds(periodKey, payDay) {
+  const b = cachedBounds(periodKey, payDay)
+  return { start: b.startIso, end: b.endIso }
 }
 
 export function periodBounds(periodKey, payDay) {
@@ -795,6 +803,7 @@ export async function rememberMerchantCategory(name, categoryId) {
   const map = load(KEYS.merchantMap, {})
   map[key] = categoryId
   save(KEYS.merchantMap, map)
+  await addShopRule(name, categoryId, 'receipt', { keepUser: true })
 }
 
 export function lookupMerchantCategory(map, name) {
@@ -810,6 +819,120 @@ export function lookupMerchantCategory(map, name) {
     if (kw.every((w) => words.includes(w)) || words.every((w) => kw.includes(w))) return v
   }
   return null
+}
+
+// --- Shop rules -------------------------------------------------------
+// "A payment whose name has these words goes under this category." Learned
+// from receipts, ticked on when a payment's category is changed, or added by
+// hand in Settings. A rule wins over the "like last time" guess on Apple Pay,
+// statements and receipts.
+// Stored as [{ id, words, categoryId, source: 'receipt' | 'edit' | 'user' }].
+// The older receipt memory (ft_merchant_map) is read in once, and kept in step
+// so a copy of the app that hasn't updated yet still finds its shops.
+
+// Lower case, accents off, only letters and digits: "São João" → "sao joao".
+export function ruleKey(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function loadShopRulesRaw() {
+  const rules = load(KEYS.shopRules, null)
+  const list = Array.isArray(rules) ? rules : []
+  const map = load(KEYS.merchantMap, {})
+  const have = new Set(list.map((r) => r.words))
+  let changed = !Array.isArray(rules) && Object.keys(map).length > 0
+  for (const [k, categoryId] of Object.entries(map)) {
+    const words = ruleKey(k)
+    if (!words || have.has(words) || typeof categoryId !== 'string') continue
+    list.push({ id: id(), words, categoryId, source: 'receipt' })
+    have.add(words)
+    changed = true
+  }
+  if (changed) save(KEYS.shopRules, list)
+  return list
+}
+
+export async function getShopRules() {
+  return loadShopRulesRaw()
+}
+
+// Adds a rule, or moves an existing one for the same words to the new
+// category. keepUser: a rule the person set by hand isn't overwritten by a
+// receipt's guess.
+export async function addShopRule(text, categoryId, source = 'user', { keepUser = false } = {}) {
+  const words = ruleKey(text)
+  if (!words || words.length < 2 || !categoryId) return null
+  const list = loadShopRulesRaw()
+  const existing = list.find((r) => r.words === words)
+  if (existing) {
+    if (keepUser && existing.source !== 'receipt') return existing
+    existing.categoryId = categoryId
+    if (source !== 'receipt') existing.source = source
+  } else {
+    list.push({ id: id(), words, categoryId, source })
+  }
+  save(KEYS.shopRules, list)
+  return list.find((r) => r.words === words)
+}
+
+export async function updateShopRule(ruleId, updates) {
+  const list = loadShopRulesRaw()
+  const rule = list.find((r) => r.id === ruleId)
+  if (!rule) return null
+  if (updates.categoryId) rule.categoryId = updates.categoryId
+  if (updates.words != null) {
+    const words = ruleKey(updates.words)
+    if (words.length >= 2 && !list.some((r) => r.id !== ruleId && r.words === words)) {
+      dropFromMerchantMap(rule.words)
+      rule.words = words
+    }
+  }
+  save(KEYS.shopRules, list)
+  return rule
+}
+
+function dropFromMerchantMap(words) {
+  const map = load(KEYS.merchantMap, {})
+  let changed = false
+  for (const k of Object.keys(map)) {
+    if (ruleKey(k) === words) {
+      delete map[k]
+      changed = true
+    }
+  }
+  if (changed) save(KEYS.merchantMap, map)
+}
+
+export async function deleteShopRule(ruleId) {
+  const list = loadShopRulesRaw()
+  const rule = list.find((r) => r.id === ruleId)
+  if (!rule) return list
+  // out of the old receipt memory too, or it would be read back in
+  dropFromMerchantMap(rule.words)
+  const next = list.filter((r) => r.id !== ruleId)
+  save(KEYS.shopRules, next)
+  return next
+}
+
+// The rule a payment matches, by any of its names (shop name, bank text):
+// every word of the rule appears, in order, as whole words. The longest rule
+// wins ("tesco express" over "tesco"). Rules for a category that's gone or
+// archived are skipped. Returns the rule or null.
+export function matchShopRule(rules, names, categories) {
+  const live = categories ? new Set(categories.filter((c) => !c.archived).map((c) => c.id)) : null
+  const keys = (Array.isArray(names) ? names : [names]).map((n) => ` ${ruleKey(n)} `).filter((k) => k.trim())
+  let best = null
+  for (const r of rules || []) {
+    if (!r?.words || (live && !live.has(r.categoryId))) continue
+    const w = ` ${r.words} `
+    if (keys.some((k) => k.includes(w)) && (!best || r.words.length > best.words.length)) best = r
+  }
+  return best
 }
 
 // --- Categories -------------------------------------------------------
@@ -1032,12 +1155,25 @@ function reverseAutoBalance(record) {
   return true
 }
 
+// A payment in another currency keeps what was actually paid (see fx.js);
+// anything that isn't a valid record of that is dropped rather than stored.
+function homeCurrencyCode() {
+  return load(KEYS.currency, currencyOptions[0])?.code || 'EUR'
+}
+function withFx(tx) {
+  if (!('fx' in tx)) return tx
+  const { fx, ...rest } = tx
+  const clean = cleanFx(fx, homeCurrencyCode())
+  return clean ? { ...rest, fx: clean } : rest
+}
+
 export async function addTransaction(tx) {
   const list = loadTransactionsRaw()
   // Every screen checks the date first; this is the backstop, so a row can
   // never be stored without one (it would belong to no period and break the
   // Activity list).
   if (!ISO_DAY.test(tx.date || '')) tx = { ...tx, date: todayLocal() }
+  tx = withFx(tx)
   const { record, effect } = applyAutoBalance(
     withTransferFlag({ id: id(), ...tx, amount: toCents(tx.amount) }, loadCategoriesRaw())
   )
@@ -1059,7 +1195,21 @@ export async function importStatementRows(rows) {
   const balances = loadBalancesRaw()
   let added = 0
   let billsMarked = 0
+  let fixed = 0
   for (const r of rows || []) {
+    // A payment logged in another currency, now on the statement: the bank's
+    // own figure replaces the estimate made with the day's rate.
+    if (r.status === 'duplicate' && r.fixAmount > 0 && r.matchId) {
+      const t = list.find((x) => x.id === r.matchId)
+      if (t && t.fx && !t.autoBalanceEntryId && !t.splitId) {
+        t.amount = toCents(r.fixAmount)
+        t.fx = { ...t.fx, rate: Math.round((t.fx.cents / t.amount) * 1e6) / 1e6, bank: true }
+        delete t.fx.manual
+        if (r.bankNote && !t.bankNote) t.bankNote = r.bankNote
+        fixed++
+      }
+      continue
+    }
     if (r.status && r.status !== 'new') continue
     const record = withTransferFlag(
       {
@@ -1095,7 +1245,7 @@ export async function importStatementRows(rows) {
   save(KEYS.transactions, list)
   save(KEYS.bills, bills)
   save(KEYS.balances, balances)
-  return { added, billsMarked }
+  return { added, billsMarked, fixed }
 }
 
 // Bulk import: adds a batch of transactions on top of what's already
@@ -1122,7 +1272,7 @@ export function cleanImportRows(list) {
 export async function importTransactions(list) {
   const existing = loadTransactionsRaw()
   const cats = loadCategoriesRaw()
-  const added = cleanImportRows(list).map((t) => withTransferFlag({ ...t, id: id(), amount: toCents(t.amount) }, cats))
+  const added = cleanImportRows(list).map((t) => withTransferFlag(withFx({ ...t, id: id(), amount: toCents(t.amount) }), cats))
   save(KEYS.transactions, [...existing, ...added])
   return added.length
 }
@@ -1153,6 +1303,13 @@ export async function updateTransaction(txId, updates) {
   if (!tx) return null
   const finalUpdates = { ...updates }
   if ('date' in finalUpdates && !ISO_DAY.test(finalUpdates.date || '')) delete finalUpdates.date
+  // fx: a new record replaces the old one; null or an invalid one removes it
+  if ('fx' in finalUpdates) {
+    const clean = cleanFx(finalUpdates.fx, homeCurrencyCode())
+    delete finalUpdates.fx
+    if (clean) finalUpdates.fx = clean
+    else delete tx.fx
+  }
   if ('amount' in finalUpdates && finalUpdates.amount != null) {
     finalUpdates.amount = toCents(finalUpdates.amount)
   }
@@ -2366,4 +2523,186 @@ export async function importBackup(data) {
     }
   }
   localStorage.setItem(KEYS.schemaVersion, String(SCHEMA_VERSION))
+}
+
+// --- Split payments ------------------------------------------------------
+// One payment across several categories (a supermarket shop that's partly
+// household). Each part is its own row sharing a splitId, with the same date,
+// note, account and bank text, so budgets, totals and search need nothing
+// new. A statement row is matched against the parts added together.
+
+// Whether a payment can be split: not a bill's payment or a transfer, and not
+// one that moved a Balances card by itself (those carry one fixed amount).
+export function canSplit(tx, bills) {
+  if (!tx || isTransfer(tx) || tx.autoBalanceEntryId) return false
+  if (!tx.id) return true
+  return !(bills || []).some((b) => Object.values(b.payments || {}).some((p) => p?.transactionId === tx.id))
+}
+
+// The parts of the split a payment belongs to, in the order they were made.
+export function splitParts(tx, transactions) {
+  if (!tx?.splitId) return tx ? [tx] : []
+  return (transactions || []).filter((t) => t.splitId === tx.splitId)
+}
+
+// Saves a split. base: the shared fields { type, date, note, accountId, fx? }
+// (amounts in display units); parts: [{ id?, categoryId, amount }]. A part
+// with an id updates that row, one without adds a row, and rows of the split
+// left out are deleted. The foreign amount, if any, is shared out in the same
+// proportions. Returns the saved parts.
+export async function saveSplit(anchorId, base, parts) {
+  const list = loadTransactionsRaw()
+  const anchor = anchorId ? list.find((t) => t.id === anchorId) : null
+  const splitId = anchor?.splitId || id()
+  const groupIds = anchor?.splitId ? list.filter((t) => t.splitId === anchor.splitId).map((t) => t.id) : anchor ? [anchor.id] : []
+  const centsList = parts.map((p) => toCents(p.amount))
+  const total = centsList.reduce((a, b) => a + b, 0)
+  let fxLeft = base.fx?.cents || 0
+  const shared = {
+    type: base.type,
+    date: base.date,
+    note: base.note,
+    accountId: base.accountId,
+    ...(anchor?.bankNote ? { bankNote: anchor.bankNote } : {}),
+    ...(anchor?.source ? { source: anchor.source } : {}),
+    ...(anchor?.cardName ? { cardName: anchor.cardName } : {})
+  }
+  const keep = new Set(parts.filter((p) => p.id).map((p) => p.id))
+  for (const gid of groupIds) if (!keep.has(gid)) await deleteTransaction(gid)
+  const saved = []
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    let fx = null
+    if (base.fx && total > 0) {
+      const share = i === parts.length - 1 ? fxLeft : Math.round((base.fx.cents * centsList[i]) / total)
+      fxLeft -= share
+      fx = share > 0 ? { ...base.fx, cents: share } : null
+    }
+    const fields = { ...shared, categoryId: p.categoryId, amount: p.amount, splitId, fx }
+    if (p.id && groupIds.includes(p.id)) saved.push(await updateTransaction(p.id, fields))
+    else saved.push(await addTransaction(fx ? fields : (({ fx: _f, ...rest }) => rest)(fields)))
+  }
+  return saved
+}
+
+// Puts a split back together as one payment: this row takes the fields
+// given (its total and category), the other parts go.
+export async function unsplitTransaction(txId, fields) {
+  const list = loadTransactionsRaw()
+  const tx = list.find((t) => t.id === txId)
+  if (!tx) return null
+  if (tx.splitId) {
+    for (const other of list.filter((t) => t.splitId === tx.splitId && t.id !== txId)) await deleteTransaction(other.id)
+  }
+  await updateTransaction(txId, fields)
+  const after = loadTransactionsRaw()
+  const row = after.find((t) => t.id === txId)
+  if (row) {
+    delete row.splitId
+    save(KEYS.transactions, after)
+  }
+  return row ? toDisplayTransaction(row) : null
+}
+
+// --- Repeat charges as bills -------------------------------------------------
+// A repeat charge turned into a bill: if this period's charge is already in,
+// the new bill is ticked as paid by it, so it doesn't show as unpaid.
+export async function linkBillToCharge(billId, transactionIds, periodKey, payDay) {
+  const bills = loadBillsRaw()
+  const bill = bills.find((b) => b.id === billId)
+  if (!bill) return null
+  const ids = new Set(transactionIds || [])
+  const usedIds = new Set(bills.flatMap((b) => Object.values(b.payments || {}).map((p) => p?.transactionId)).filter(Boolean))
+  const charge = loadTransactionsRaw()
+    .filter((t) => ids.has(t.id) && !usedIds.has(t.id) && inPeriod(t.date, periodKey, payDay))
+    .sort((a, b) => b.date.localeCompare(a.date))[0]
+  if (!charge || bill.payments?.[periodKey]) return toDisplayBill(bill)
+  bill.payments = bill.payments || {}
+  bill.payments[periodKey] = { paidDate: charge.date, transactionId: charge.id }
+  save(KEYS.bills, bills)
+  return toDisplayBill(bill)
+}
+
+// --- Payday review -------------------------------------------------------
+// A look back at one pay period: what came in and went out, what was kept,
+// each budget over or under, the bills never ticked, the biggest spends, and
+// how it compares with the period before. Display units throughout.
+
+// A Balances card's value at the end of a day (its latest entry on or before it).
+// Same order as latestEntry: on one day, the entry added last wins.
+function valueOn(account, isoDay) {
+  let best = null
+  for (const e of account.entries || []) {
+    if (e.date <= isoDay && (!best || e.date >= best.date)) best = e
+  }
+  return best ? best.value : null
+}
+
+export async function getPeriodReview(periodKey, payDayOverride) {
+  const payDay = payDayOverride ?? (await getPayDay())
+  const summary = await getMonthSummary(periodKey, payDay)
+  const prev = await getMonthSummary(shiftMonthPrefix(periodKey, -1), payDay)
+  const { start, end } = periodIsoBounds(periodKey, payDay)
+  const categories = loadCategoriesRaw()
+  const excluded = excludedCategoryIds(categories)
+  const inRange = loadTransactionsRaw().filter((t) => inPeriod(t.date, periodKey, payDay))
+  const spends = inRange.filter((t) => t.type === 'expense' && !excluded.has(t.categoryId) && !isTransfer(t))
+
+  // Budgets: each one that had a limit, the most over first.
+  const budgets = summary.byCategory
+    .filter((c) => c.effectiveBudget != null && c.effectiveBudget > 0)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      icon: c.icon,
+      accent: c.accent,
+      spent: c.spent,
+      budget: c.effectiveBudget,
+      diff: Math.round((c.spent - c.effectiveBudget) * 100) / 100
+    }))
+    .sort((a, b) => b.diff - a.diff)
+
+  // Bills due that period, and the ones never ticked.
+  const due = loadBillsRaw().filter((b) => billAppliesTo(b, periodKey))
+  const unpaid = due.filter((b) => !b.payments?.[periodKey])
+
+  // The three biggest spends; the parts of a split count as one.
+  const merged = new Map()
+  for (const t of spends) {
+    const k = t.splitId || t.id
+    const m = merged.get(k)
+    if (m) m.amount += t.amount
+    else merged.set(k, { id: t.id, note: t.note || '', categoryId: t.categoryId, date: t.date, amount: t.amount, split: Boolean(t.splitId) })
+  }
+  const biggest = [...merged.values()]
+    .sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date))
+    .slice(0, 3)
+    .map((x) => ({ ...x, amount: fromCents(x.amount) }))
+
+  // Savings cards: how much they went up (or down) across the period.
+  const dayBefore = new Date(Date.parse(start + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
+  let savingsCents = 0
+  for (const a of loadBalancesRaw()) {
+    if (a.type !== 'savings') continue
+    const before = valueOn(a, dayBefore)
+    const after = valueOn(a, end)
+    if (after == null) continue
+    savingsCents += after - (before ?? 0)
+  }
+
+  return {
+    periodKey,
+    start,
+    end,
+    income: summary.income,
+    spent: summary.spent,
+    kept: summary.left,
+    prevSpent: prev.spent,
+    hasPrev: prev.spent > 0 || prev.income > 0,
+    hasData: inRange.length > 0,
+    savingsChange: fromCents(savingsCents),
+    budgets,
+    bills: { total: due.length, paid: due.length - unpaid.length, unpaid: unpaid.map((b) => b.name) },
+    biggest
+  }
 }

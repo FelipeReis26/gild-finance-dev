@@ -10,7 +10,7 @@ import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToS
 
 const DAY_MS = 86400000
 
-export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onOpenTrip, onNavigate }) {
+export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onReview, onOpenTrip, onNavigate }) {
   const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, accounts, transactions, bills, balances, categories, tripsy, t } =
     useApp()
   const swipe = useSwipe({ onSwipeLeft: () => changeMonth(1), onSwipeRight: () => changeMonth(-1) })
@@ -55,6 +55,13 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   const todayTs = Date.UTC(ty, tm - 1, td)
   let dayIndex = Math.round((todayTs - start.getTime()) / DAY_MS) + 1
   dayIndex = Math.min(totalDays, Math.max(1, dayIndex))
+  // The period that just ended, when it has anything in it: the new-period
+  // card offers a look back at it before planning this one.
+  const prevTrend = isCurrent && monthTrend.length > 1 ? monthTrend[monthTrend.length - 2] : null
+  const lastPeriod =
+    prevTrend && (prevTrend.income > 0 || prevTrend.total > 0)
+      ? { month: prevTrend.month, left: Math.round((prevTrend.income - prevTrend.total) * 100) / 100 }
+      : null
   // Days remaining includes today — money is still spendable today, so
   // the per-day allowance divides by it (day 1 of a 31-day period shows
   // 31 days left; the final day shows 1, not 0).
@@ -475,6 +482,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </p>
           </div>
         ))
+  const figuresUnder = desktop && !showInsights
   const trendCard =
     monthTrend.length > 1 ? (
 <div className="card" role="group" aria-label={t('spendTrend')}>
@@ -495,7 +503,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               </div>
               {/* Bar heights are shares of the chart, so the desktop can make
                   the chart taller to fill its column. */}
-              <div className="trend-chart">
+              <div className={`trend-chart${figuresUnder ? ' is-capped' : ''}`}>
                 {monthTrend.map((m) => {
                   const max = Math.max(...monthTrend.map((x) => Math.max(x.total, x.income)), 1)
                   const hExpense = Math.max(4, Math.round((m.total / max) * 80))
@@ -532,6 +540,30 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                   )
                 })}
               </div>
+              {/* Desktop with Insights closed: the bars stop at a normal height
+                  and each period's figures fill the rest of the column. */}
+              {figuresUnder && (
+                <table className="trend-figures">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('trendPeriod')}</th>
+                      <th scope="col">{t('trendIn')}</th>
+                      <th scope="col">{t('spent')}</th>
+                      <th scope="col">{t('trendLeft')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {monthTrend.map((m) => (
+                      <tr key={m.month} className={m.month === selectedMonth ? 'is-sel' : ''}>
+                        <td>{formatMonthShort(language, m.month)}</td>
+                        <td>{money(m.income)}</td>
+                        <td>{money(m.total)}</td>
+                        <td>{money(Math.round((m.income - m.total) * 100) / 100)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
     ) : null
   const spendRing = hasSpend ? (
@@ -602,10 +634,21 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               <i className="ti ti-calendar-dollar" style={{ color: 'var(--gold)' }} aria-hidden="true"></i>
             </div>
             <div style={{ flex: 1 }}>
-              <p className="row-title" style={{ fontSize: 15 }}>{t('planPromptTitle')}</p>
-              <p className="row-sub" style={{ marginTop: 3 }}>{t('planPromptSub')}</p>
-              <div className="row gap" style={{ marginTop: 12 }}>
-                <button type="button" className="mini-button is-gold" onClick={onPlan}>
+              <p className="row-title" style={{ fontSize: 15 }}>{lastPeriod ? t('newPayPeriod') : t('planPromptTitle')}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>
+                {lastPeriod
+                  ? tf(language, lastPeriod.left >= 0 ? 'reviewPromptKept' : 'reviewPromptShort', {
+                      amount: formatMoney(language, currency, Math.abs(lastPeriod.left), { decimals: 0 })
+                    })
+                  : t('planPromptSub')}
+              </p>
+              <div className="row gap" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+                {lastPeriod && onReview && (
+                  <button type="button" className="mini-button is-gold" onClick={() => onReview(lastPeriod.month)}>
+                    {t('reviewIt')}
+                  </button>
+                )}
+                <button type="button" className={`mini-button ${lastPeriod && onReview ? '' : 'is-gold'}`} onClick={onPlan}>
                   {t('planIt')}
                 </button>
                 <button

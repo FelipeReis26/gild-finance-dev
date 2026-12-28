@@ -8,7 +8,7 @@
 // Revolut CSV (the statement's "Excel" option: Type, Product, Started Date,
 // Completed Date, Description, Amount, Fee, Currency, State, Balance), and
 // PDF statements from Avant Money and Revolut (read as lines by pdfText.js).
-import { inPeriod, accountBalance, isExcludedFromTotals, accountOf } from './db.js'
+import { inPeriod, accountBalance, isExcludedFromTotals, accountOf, matchShopRule } from './db.js'
 
 const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
 const COUNTRY_CURRENCY = { GB: 'GBP', US: 'USD', CA: 'CAD', CH: 'CHF', BR: 'BRL', QA: 'QAR', AE: 'AED', AU: 'AUD', JP: 'JPY', SE: 'SEK', DK: 'DKK', NO: 'NOK', PL: 'PLN', CZ: 'CZK', HU: 'HUF', TR: 'TRY' }
@@ -365,7 +365,7 @@ const dayDiff = (a, b) => Math.abs(Date.parse(a + 'T00:00:00Z') - Date.parse(b +
 // bankNote, amount (positive), type, categoryId, transfer, counterAccountId,
 // billId, billPeriod, why, status: 'new' | 'duplicate' | 'mirror' }.
 // Also checks the bank's closing balance against what Gild would show.
-export function prepareImport({ parsed, accountId, transactions, bills, categories, accounts, payDay, currencyCode = 'EUR' }) {
+export function prepareImport({ parsed, accountId, transactions, bills, categories, accounts, payDay, currencyCode = 'EUR', rules = [] }) {
   const history = buildHistory(transactions)
   const catById = Object.fromEntries((categories || []).map((c) => [c.id, c]))
   const transferOut = (categories || []).find((c) => c.transfer && c.kind !== 'income')?.id || 'transfers'
@@ -394,6 +394,17 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     .map((r, i) => ({ r, i, type: r.amount < 0 ? 'expense' : 'income', amt: cents(Math.abs(r.amount)) }))
     .filter(({ r }) => !foreignRow(r))
   const dupOf = new Map()
+  // statement row → the bank's figure for a payment logged in another currency
+  const fixOf = new Map()
+  // split payments: their parts added together are what the bank took
+  const splits = new Map()
+  for (const t of transactions || []) {
+    if (!t.splitId) continue
+    const g = splits.get(t.splitId) || { ids: [], cents: 0, first: t }
+    g.ids.push(t.id)
+    g.cents += cents(t.amount)
+    splits.set(t.splitId, g)
+  }
   for (const x of live) {
     // Within three days; or, for a bill ticked as paid in Gild (dated the day
     // it was ticked, which can be days after the bank took it), anywhere in
@@ -405,9 +416,41 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     const sameShop = (t) => !shop || !t.bankNote || nameMatches(shop, shopKey(t.bankNote))
     const sameMove = (t) => !used.has(t.id) && acctOf(t) === accountId && t.type === x.type && cents(t.amount) === x.amt && sameShop(t)
     const nearest = (list) => list.sort((a, b) => dayDiff(a.date, x.r.date) - dayDiff(b.date, x.r.date))[0]
-    const dup =
-      nearest((transactions || []).filter((t) => sameMove(t) && dayDiff(t.date, x.r.date) <= 3)) ||
-      (transactions || []).find((t) => sameMove(t) && t.source === 'bill' && periodOf(t.date) === periodOf(x.r.date))
+    let dup =
+      nearest((transactions || []).filter((t) => !t.splitId && sameMove(t) && dayDiff(t.date, x.r.date) <= 3)) ||
+      (transactions || []).find((t) => !t.splitId && sameMove(t) && t.source === 'bill' && periodOf(t.date) === periodOf(x.r.date))
+    if (!dup) {
+      const group = [...splits.values()]
+        .filter(
+          (g) =>
+            !g.ids.some((gid) => used.has(gid)) &&
+            acctOf(g.first) === accountId &&
+            g.first.type === x.type &&
+            g.cents === x.amt &&
+            sameShop(g.first) &&
+            dayDiff(g.first.date, x.r.date) <= 3
+        )
+        .sort((a, b) => dayDiff(a.first.date, x.r.date) - dayDiff(b.first.date, x.r.date))[0]
+      if (group) {
+        group.ids.forEach((gid) => used.add(gid))
+        dup = group.first
+      }
+    }
+    if (!dup) {
+      // Logged in another currency: its euros were worked out with the day's
+      // rate, so the bank's figure is close but seldom the same. Within 5%.
+      const close = (t) =>
+        !used.has(t.id) &&
+        t.fx &&
+        !t.splitId &&
+        acctOf(t) === accountId &&
+        t.type === x.type &&
+        sameShop(t) &&
+        dayDiff(t.date, x.r.date) <= 3 &&
+        Math.abs(cents(t.amount) - x.amt) <= Math.max(Math.round(x.amt * 0.05), 10)
+      dup = nearest((transactions || []).filter(close))
+      if (dup && cents(dup.amount) !== x.amt) fixOf.set(x.i, x.amt / 100)
+    }
     if (dup) {
       used.add(dup.id)
       dupOf.set(x.i, dup)
@@ -456,7 +499,15 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     // Already in Gild: same account, direction and amount within three days.
     const dup = dupOf.get(i)
     if (dup) {
-      return { ...base, note: dup.note, categoryId: dup.categoryId, transfer: Boolean(dup.transfer), status: 'duplicate', matchId: dup.id }
+      return {
+        ...base,
+        note: dup.note,
+        categoryId: dup.categoryId,
+        transfer: Boolean(dup.transfer),
+        status: 'duplicate',
+        matchId: dup.id,
+        ...(fixOf.has(i) ? { fixAmount: fixOf.get(i), estimate: Math.abs(dup.amount) } : {})
+      }
     }
 
     // Generic bank lines ("Card purchase (GBP 6.75)", fees) say nothing about
@@ -496,6 +547,12 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     if (categoryId && (!catById[categoryId] || catById[categoryId].archived)) {
       categoryId = null
       why = 'none'
+    }
+    // a shop rule beats the "like last time" guess (a bill, below, beats both)
+    const rule = !isTransfer && type === 'expense' && matchShopRule(rules, [r.name, r.bankNote], categories)
+    if (rule && catById[rule.categoryId]?.kind !== 'income') {
+      categoryId = rule.categoryId
+      why = 'rule'
     }
 
     // Which bill this pays, if any: unpaid in the row's pay period, about the
@@ -552,7 +609,10 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
     const added = rows
       .filter((r) => r.status === 'new')
       .map((r) => ({ id: `imp${r.key}`, type: r.type, amount: r.amount, date: r.date, accountId, categoryId: r.categoryId, transfer: r.transfer, counterAccountId: r.counterAccountId }))
-    const upTo = [...(transactions || []), ...added].filter((t) => t.date <= endB.date)
+    // a payment the bank's figure is about to correct counts at that figure
+    const fixes = new Map(rows.filter((r) => r.fixAmount > 0).map((r) => [r.matchId, r.fixAmount]))
+    const current = (transactions || []).map((t) => (fixes.has(t.id) ? { ...t, amount: fixes.get(t.id) } : t))
+    const upTo = [...current, ...added].filter((t) => t.date <= endB.date)
     const result = accountBalance(account, upTo, accounts)
     if (result) {
       const gild = result.balance
@@ -563,6 +623,7 @@ export function prepareImport({ parsed, accountId, transactions, bills, categori
   const counts = {
     new: rows.filter((r) => r.status === 'new').length,
     already: rows.filter((r) => r.status === 'duplicate' || r.status === 'mirror').length,
+    fixes: rows.filter((r) => r.fixAmount > 0).length,
     foreign: rows.filter((r) => r.status === 'foreign').length,
     transfers: rows.filter((r) => r.status === 'new' && r.transfer).length,
     bills: rows.filter((r) => r.status === 'new' && r.billId).length

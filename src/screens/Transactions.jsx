@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { inPeriod, isTransfer } from '../db.js'
 import { formatMoney, localeFor } from '../i18n.js'
+import { formatForeign } from '../fx.js'
 import { matchesSearch } from '../search.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
@@ -21,7 +22,7 @@ function groupByDay(transactions) {
 const PAGE = 60
 
 // One row. Memoised, so a delete or an undo toast redraws only what changed.
-const TxRow = memo(function TxRow({ tx, cat, amount, transferTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
+const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, transferTag, splitTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
   return (
     <div className="row between list-row tx-row" style={{ gap: 8 }}>
       <button
@@ -39,7 +40,9 @@ const TxRow = memo(function TxRow({ tx, cat, amount, transferTag, uncategorized,
               (TRANSFERÊNCIA) can't run into the amount. */}
           <p className="row-sub">
             <span className="tx-note">{tx.note || (tx.source === 'bill' ? billPayment : '')}</span>
+            {foreignAmount && <span className="tx-fx">{foreignAmount}</span>}
             {isTransfer(tx) && <span className="tag-muted">{transferTag}</span>}
+            {tx.splitId && <span className="tag-muted">{splitTag}</span>}
           </p>
         </div>
       </button>
@@ -212,6 +215,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                         </span>
                         <span className="dk-cat-name">{cat?.name || t('uncategorized')}</span>
                         {isTransfer(tx) && <span className="tag-muted">{t('transferTag')}</span>}
+                        {tx.splitId && <span className="tag-muted">{t('splitTag')}</span>}
                       </span>
                     </td>
                     <td className="dim dk-note">{tx.note || (tx.source === 'bill' ? t('billPayment') : '')}</td>
@@ -219,6 +223,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                     <td className="r dk-amt" style={{ color: tx.type === 'income' ? 'var(--credit)' : 'var(--ink)' }}>
                       {tx.type === 'income' ? '+' : '−'}
                       {money(tx.amount)}
+                      {tx.fx && <span className="dk-fx">{formatForeign(language, tx.fx.currency, tx.fx.cents, localeFor)}</span>}
                     </td>
                     <td className="r">
                       <span className="dk-row-actions">
@@ -311,7 +316,9 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                 tx={tx}
                 cat={categoryById[tx.categoryId]}
                 amount={money(tx.amount)}
+                foreignAmount={tx.fx ? formatForeign(language, tx.fx.currency, tx.fx.cents, localeFor) : null}
                 transferTag={t('transferTag')}
+                splitTag={t('splitTag')}
                 uncategorized={t('uncategorized')}
                 billPayment={t('billPayment')}
                 deleteLabel={t('deleteTransaction')}

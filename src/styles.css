@@ -1209,7 +1209,7 @@ input[type='date'] {
   padding: 1px 6px;
   border: 1px solid rgba(219, 114, 100, 0.45);
   border-radius: 3px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1238,7 +1238,7 @@ input[type='date'] {
   padding: 1px 6px;
   border: 1px solid var(--rule-soft);
   border-radius: 3px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1323,7 +1323,7 @@ input[type='date'] {
   padding: 1px 6px;
   border: 1px solid var(--rule-soft);
   border-radius: 3px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2029,6 +2029,9 @@ input[type='date'] {
 }
 .is-desktop .app-main > .dk-layer {
   max-width: none;
+  /* the sidebar stays on top, so dialogs centre on the page beside it
+     (a wide one would otherwise slide under it on a smaller window) */
+  left: 248px;
 }
 .is-desktop .screen {
   gap: 20px;
@@ -2741,6 +2744,7 @@ html.dk-locked {
   background: none;
   border-color: transparent;
   padding: 0 6px;
+  white-space: nowrap;
 }
 .dialog-danger {
   color: var(--danger-text);
@@ -2922,3 +2926,481 @@ html.dk-locked {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---- 2.6: another currency, split, review, repeat charges, shop rules ---- */
+
+/* Add payment: the currency button beside the amount */
+.amt-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.amt-label-row .field-label {
+  margin: 0;
+}
+.cur-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.cur-pick.is-foreign {
+  border-color: var(--rule-gold);
+  color: var(--gold-light);
+}
+.cur-pick .ti {
+  font-size: 14px;
+}
+/* a native picker laid invisibly over it, 44px tall for a thumb */
+.cur-pick select {
+  position: absolute;
+  inset: -6px -4px;
+  width: auto;
+  height: auto;
+  opacity: 0;
+  margin: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.tx-form .amount-input {
+  margin-top: 8px;
+}
+.fx-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 2px 0;
+  font-size: 13px;
+}
+.fx-eur {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fx-rate {
+  background: none;
+  border: none;
+  padding: 8px 0;
+  margin: -8px 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: right;
+  cursor: pointer;
+  font-family: inherit;
+}
+.fx-change {
+  color: var(--gold-light);
+}
+.fx-edit {
+  margin-top: 10px;
+}
+.fx-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fx-edit-label {
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.fx-edit-row input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+.tx-row .row-sub .tx-fx {
+  flex: none;
+  margin-left: 6px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.tx-row .row-sub .tx-fx::before {
+  content: '· ';
+}
+.tx-row .tx-note:empty + .tx-fx {
+  margin-left: 0;
+}
+.tx-row .tx-note:empty + .tx-fx::before {
+  content: none;
+}
+.dk-fx {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+/* Split a payment */
+.split-open {
+  margin: 2px 0 14px;
+}
+.split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 44px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.split-box {
+  margin-bottom: 14px;
+}
+.split-box > .split-row:nth-child(2) {
+  margin-top: 12px;
+}
+.split-row select,
+.split-row input {
+  margin: 0;
+}
+.split-row input {
+  text-align: right;
+}
+.split-row .mini-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.split-actions {
+  margin-top: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.split-left {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 12px 2px 0;
+}
+.split-left.is-even b {
+  color: var(--credit);
+}
+.split-left.is-off b {
+  color: var(--gold-light);
+}
+.rule-offer {
+  margin: 0 0 14px;
+  font-size: 13px;
+  align-items: flex-start;
+}
+.rule-offer input {
+  margin-top: 2px;
+  flex: none;
+}
+
+/* Payday review */
+.rv-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.rv-tiles .tile {
+  padding: 12px;
+  min-width: 0;
+}
+.rv-tiles .tile-number {
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-lines {
+  margin: 0 2px;
+}
+.rv-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.rv-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+.rv-row .row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-over {
+  color: var(--danger-text);
+}
+.rv-under {
+  color: var(--credit);
+}
+.rv-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rule-soft);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.rv-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  border-radius: 3px;
+}
+.rv-bar.over > i {
+  background: var(--danger-text);
+}
+.rv-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 7px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.rv-line:first-of-type {
+  border-top: 0;
+}
+.rv-line span:first-child {
+  color: var(--ink-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-line span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Bills: repeat charges that aren't bills yet */
+.charge-suggest .sugg-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.charge-suggest .sugg-row:first-of-type {
+  margin-top: 6px;
+  border-top: 0;
+}
+.charge-suggest .sugg-row .row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Settings: shop rules */
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rule-word {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rule-word small {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-3);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.rule-row .import-chip {
+  margin-top: 0;
+  max-width: 45%;
+}
+.rule-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.rule-add input,
+.rule-add select {
+  margin: 0;
+}
+
+/* Settings: export a pay period */
+.export-period {
+  margin-bottom: 12px;
+  gap: 8px;
+}
+.export-period .mini-button:disabled,
+.export-card .secondary-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Security and the lock screen: Face ID */
+.switch {
+  width: 50px;
+  min-width: 50px;
+  height: 30px;
+  border-radius: 15px;
+  border: 1px solid var(--rule-soft);
+  background: var(--plate-2);
+  position: relative;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.15s ease;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  top: 2px;
+  left: 2px;
+  transition: transform 0.15s ease;
+}
+.switch.is-on {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.switch.is-on::after {
+  background: #0e0f12;
+  transform: translateX(20px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch::after {
+    transition: none;
+  }
+}
+.faceid-glyph {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  border: 1px solid var(--rule-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 14px;
+  color: var(--gold);
+  font-size: 34px;
+}
+.lock-faceid {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* Desktop dashboard, Insights closed: bars at a normal height, each period's
+   figures under them */
+.dk-dash .trend-chart.is-capped {
+  flex: 0 0 auto;
+  height: 240px;
+}
+.trend-figures {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: auto;
+  padding-top: 18px;
+  font-size: 13px;
+}
+.trend-figures th {
+  text-align: right;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 18px 0 8px;
+}
+.trend-figures th:first-child,
+.trend-figures td:first-child {
+  text-align: left;
+}
+.trend-figures td {
+  text-align: right;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.trend-figures tr.is-sel td {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* PIN: a row of dots over an invisible number field */
+.pin-field {
+  position: relative;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rule-soft);
+  border-radius: 14px;
+  background: var(--plate-2);
+  margin-bottom: 6px;
+  cursor: text;
+}
+.pin-field.is-focus {
+  border-color: var(--rule-gold);
+}
+.pin-field input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  opacity: 0;
+  cursor: text;
+}
+.pin-dots {
+  display: flex;
+  gap: 14px;
+  pointer-events: none;
+}
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.pin-dot.on {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-dot { transition: none; }
+}
+.pin-field.has-gap {
+  margin-bottom: 20px;
+}
+.pin-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin: 0 2px 14px;
+}
+.pin-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+.pin-sub {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+.lock-pin { margin-bottom: 14px; }

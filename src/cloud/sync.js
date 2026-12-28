@@ -28,6 +28,7 @@ export const SYNCED_KEYS = new Set([
   'ft_payday',
   'ft_onboarded',
   'ft_merchant_map',
+  'ft_shop_rules',
   'ft_cash',
   'ft_accounts',
   'ft_hidden_subscriptions',

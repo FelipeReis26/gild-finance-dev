@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
-import { getApplePaySettings } from '../db.js'
+import { getApplePaySettings, getShopRules, matchShopRule } from '../db.js'
+import { getRate, toHomeCents, formatForeign } from '../fx.js'
 import { accountForCard } from '../applePay.js'
 import { guessFromHistory, importCategories } from '../statements.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
@@ -13,15 +14,33 @@ export default function ApplePayCard() {
   const [settings, setSettings] = useState({ cards: {} })
   const [picked, setPicked] = useState({})
   const [busy, setBusy] = useState(false)
+  const [rules, setRules] = useState([])
+  // A payment in another currency (reais in Brazil): the day's rate, by id.
+  // undefined while asking, null when there's no rate to be had.
+  const [rates, setRates] = useState({})
+  const appCurrency = currency?.code || 'EUR'
   useEffect(() => {
     getApplePaySettings().then(setSettings)
+    getShopRules().then(setRules)
   }, [applePay.length])
+  useEffect(() => {
+    let live = true
+    for (const p of applePay) {
+      if (!p.currency || p.currency === appCurrency || p.id in rates) continue
+      getRate(appCurrency, p.currency, p.date).then((r) => {
+        if (live) setRates((m) => ({ ...m, [p.id]: r }))
+      })
+    }
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applePay, appCurrency])
 
   if (!applePay.length) return null
 
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const catById = Object.fromEntries(categories.map((c) => [c.id, c]))
-  const appCurrency = currency?.code || 'EUR'
   const now = new Date()
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const when = (p) => {
@@ -35,10 +54,28 @@ export default function ApplePayCard() {
     const type = p.refund ? 'income' : 'expense'
     const guess = guessFromHistory(p.merchant, transactions, accountId, type)
     const foreign = p.currency && p.currency !== appCurrency
-    const categoryId = picked[p.id] || (guess && !guess.transfer ? guess.categoryId : null)
-    return { pending: p, accountId, type, guess, foreign, categoryId, note: guess?.note || p.merchant }
+    // a shop rule beats "like last time"
+    const rule = type === 'expense' && matchShopRule(rules, [p.merchant], categories)
+    const categoryId = picked[p.id] || rule?.categoryId || (guess && !guess.transfer ? guess.categoryId : null)
+    const rate = foreign ? rates[p.id] : null
+    const fxCents = Math.round(p.amount * 100)
+    const homeAmount = foreign && rate?.rate > 0 ? toHomeCents(fxCents, rate.rate) / 100 : null
+    return {
+      pending: p,
+      accountId,
+      type,
+      guess,
+      rule,
+      foreign,
+      // a foreign payment can be added once its rate is known
+      convertible: !foreign || homeAmount > 0,
+      homeAmount,
+      fx: foreign && homeAmount > 0 ? { currency: p.currency, cents: fxCents, rate: rate.rate, rateDate: rate.date } : null,
+      categoryId,
+      note: guess?.note || p.merchant
+    }
   })
-  const addable = rows.filter((r) => !r.foreign)
+  const addable = rows.filter((r) => r.convertible)
   const neutral = (type) => (type === 'income' ? 'other-income' : catById.other ? 'other' : importCategories(categories, 'expense')[0]?.id)
 
   async function addAll() {
@@ -60,17 +97,17 @@ export default function ApplePayCard() {
       </p>
       {rows.map((r) => {
         const c = r.categoryId && catById[r.categoryId]
-        const learned = !picked[r.pending.id] && r.guess && !r.guess.transfer && c
+        const learned = !picked[r.pending.id] && !r.rule && r.guess && !r.guess.transfer && c
         const options = importCategories(categories, r.type)
         const accountName = r.pending.card || accounts.find((a) => a.id === r.accountId)?.name || ''
         return (
           <div className="applepay-row" key={r.pending.id}>
             <div style={{ minWidth: 0 }}>
               <p className="import-name">{r.note}</p>
-              {r.foreign ? (
+              {!r.convertible ? (
                 <span className="import-chip">
                   <i className="ti ti-currency" aria-hidden="true"></i>
-                  {tf(language, 'applePayForeign', { currency: r.pending.currency })}
+                  {r.foreign && !(r.pending.id in rates) ? t('fxGettingRate') : tf(language, 'applePayForeign', { currency: r.pending.currency })}
                 </span>
               ) : (
                 <span className={`import-chip is-pick ${c ? 'gold' : ''}`}>
@@ -95,10 +132,10 @@ export default function ApplePayCard() {
             <div className="applepay-right">
               <p className={`import-amt ${r.type === 'income' ? 'is-in' : ''}`}>
                 {r.type === 'income' ? '+' : ''}
-                {r.foreign ? `${r.pending.currency} ${r.pending.amount}` : money(r.pending.amount)}
+                {r.foreign ? formatForeign(language, r.pending.currency, Math.round(r.pending.amount * 100), localeFor) : money(r.pending.amount)}
               </p>
               <p className="row-sub">
-                {when(r.pending)} · {accountName}
+                {r.homeAmount > 0 ? `≈ ${money(r.homeAmount)}` : when(r.pending)} · {accountName}
               </p>
             </div>
             <button

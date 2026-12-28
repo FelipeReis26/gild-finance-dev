@@ -7,7 +7,7 @@ import { formatMoney, localeFor } from '../i18n.js'
 // looks late (often a cancellation that worked), and what stopped recently.
 // Found from logged and imported data only; nothing is fetched.
 export default function Subscriptions() {
-  const { transactions, bills, categories, currency, language, addBill, t } = useApp()
+  const { transactions, bills, categories, currency, language, addBillFromCharge, t } = useApp()
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const shortDate = (iso) =>
     new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
@@ -45,13 +45,9 @@ export default function Subscriptions() {
   }
 
   async function makeBill(s) {
-    // Due on the day of the month it last charged; the category it was filed under.
-    await addBill({
-      name: s.name,
-      amount: s.amount,
-      categoryId: s.categoryId || 'other',
-      dueDay: parseInt(s.lastDate.slice(8, 10), 10)
-    })
+    // Due on the day of the month it last charged, the category it was filed
+    // under, and ticked as paid when this period's charge is already in.
+    await addBillFromCharge(s)
     setOpen(null)
   }
 

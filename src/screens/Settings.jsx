@@ -9,6 +9,11 @@ import { reminderPermission, askReminderPermission } from '../reminders.js'
 import { getReminderSettings, setReminderSettings } from '../db.js'
 import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
+import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
+import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
+import PinField from '../components/PinField.jsx'
+import { isValidPin, isLegacyCode } from '../pin.js'
+import { periodCsv } from '../exportCsv.js'
 import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
 import { useCloudStatus } from '../cloud/useCloud.js'
@@ -35,6 +40,7 @@ function MenuScreen({ onOpen, t }) {
     { key: 'cash', label: t('accountsTitle'), icon: 'ti-wallet' },
     { key: 'language', label: t('language'), icon: 'ti-language' },
     { key: 'categories', label: t('categoriesSettings'), icon: 'ti-tag' },
+    { key: 'rules', label: t('shopRules'), icon: 'ti-building-store' },
     { key: 'reminders', label: t('reminders'), icon: 'ti-bell' },
     { key: 'applepay', label: 'Apple Pay', icon: 'ti-brand-apple' },
     { key: 'tripsy', label: 'Tripsy', icon: 'ti-plane' },
@@ -442,6 +448,110 @@ function LanguageScreen({ onBack, t }) {
           </button>
         ))}
       </div>
+    </div>
+  )
+}
+
+// Shop rules: "a payment whose name has these words goes under this
+// category", for Apple Pay, statements and receipts.
+function ShopRulesScreen({ onBack, t }) {
+  const { categories, language } = useApp()
+  const [rules, setRules] = useState(null)
+  const [words, setWords] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    getShopRules().then(setRules)
+  }, [])
+  const spendCats = categories.filter((c) => c.kind !== 'income' && !c.archived && !c.transfer)
+  const catById = Object.fromEntries(categories.map((c) => [c.id, c]))
+  const sorted = [...(rules || [])].sort((a, b) => a.words.localeCompare(b.words))
+  const sourceLabel = { receipt: t('ruleFromReceipt'), edit: t('ruleFromEdit'), user: t('ruleFromYou') }
+
+  async function add() {
+    setMsg('')
+    if (words.trim().length < 2) return setMsg(t('ruleNeedsWords'))
+    if (!categoryId) return setMsg(t('chooseCategory'))
+    await addShopRule(words, categoryId, 'user')
+    setRules(await getShopRules())
+    setWords('')
+    setCategoryId('')
+  }
+
+  return (
+    <div className="screen">
+      <BackButton onBack={onBack} label={t('back')} />
+      <p className="section-title">{t('shopRules')}</p>
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        {t('shopRulesNote')}
+      </p>
+      {rules && sorted.length === 0 && <p className="muted">{t('shopRulesEmpty')}</p>}
+      <div className="stack">
+        {sorted.map((r) => {
+          const c = catById[r.categoryId]
+          return (
+            <div className="list-row rule-row" key={r.id}>
+              <p className="rule-word">
+                {r.words}
+                <small>{sourceLabel[r.source] || sourceLabel.user}</small>
+              </p>
+              <span className={`import-chip is-pick ${c && !c.archived ? 'gold' : ''}`}>
+                <i className={`ti ${c ? c.icon : 'ti-tag'}`} aria-hidden="true"></i>
+                {c && !c.archived ? c.name : t('importChooseCategory')}
+                <i className="ti ti-chevron-down" aria-hidden="true"></i>
+                <select
+                  value={c && !c.archived ? r.categoryId : ''}
+                  onChange={async (e) => {
+                    await updateShopRule(r.id, { categoryId: e.target.value })
+                    setRules(await getShopRules())
+                  }}
+                  aria-label={`${t('category')}: ${r.words}`}
+                >
+                  {!(c && !c.archived) && <option value="">{t('importChooseCategory')}</option>}
+                  {spendCats.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              <button
+                type="button"
+                className="mini-button"
+                onClick={async () => setRules(await deleteShopRule(r.id))}
+                aria-label={tf(language, 'deleteRule', { name: r.words })}
+              >
+                <i className="ti ti-trash" aria-hidden="true"></i>
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <form
+        className="card"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          add()
+        }}
+      >
+        <label className="field-label">{t('addRule')}</label>
+        <div className="rule-add">
+          <input type="text" placeholder={t('ruleNameHas')} value={words} onChange={(e) => setWords(e.target.value)} aria-label={t('ruleNameHas')} />
+          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label={t('category')}>
+            <option value="">{t('category')}</option>
+            {spendCats.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {msg && <p className="error-text" style={{ margin: '10px 0 0' }}>{msg}</p>}
+        <button type="submit" className="mini-button is-gold" style={{ marginTop: 10 }}>
+          {t('addRule')}
+        </button>
+      </form>
     </div>
   )
 }
@@ -987,14 +1097,40 @@ function RemindersScreen({ onBack, t }) {
 
 function SecurityScreen({ onBack, t }) {
   const [hasCode, setHasCode] = useState(null)
+  // a passcode set before PINs were numbers only can still be typed to change it
+  const [legacyCode, setLegacyCode] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [msg, setMsg] = useState('')
+  const { language } = useApp()
+  // Face ID: iPhone app only, and only once there's a passcode to fall back on
+  const [bio, setBio] = useState({ available: false, kind: 'none' })
+  const [faceOn, setFaceOn] = useState(isFaceIdOn())
+  const [faceMsg, setFaceMsg] = useState('')
 
   useEffect(() => {
-    getPasscode().then((code) => setHasCode(!!code))
+    getPasscode().then((code) => {
+      setHasCode(!!code)
+      setLegacyCode(isLegacyCode(code))
+    })
+    biometricStatus().then(setBio)
   }, [])
+
+  const bioName = bio.kind === 'touchID' ? 'Touch ID' : bio.kind === 'opticID' ? 'Optic ID' : 'Face ID'
+  async function toggleFaceId() {
+    setFaceMsg('')
+    if (faceOn) {
+      setFaceIdOn(false)
+      setFaceOn(false)
+      return
+    }
+    // asked once now, so it's known to work before the lock depends on it
+    if (await authenticate(t('faceIdReason'))) {
+      setFaceIdOn(true)
+      setFaceOn(true)
+    } else setFaceMsg(tf(language, 'faceIdDidntWork', { name: bioName }))
+  }
 
   async function handleSet() {
     if (hasCode) {
@@ -1004,7 +1140,7 @@ function SecurityScreen({ onBack, t }) {
         return
       }
     }
-    if (!next || next.length < 4) {
+    if (!isValidPin(next)) {
       setMsg(t('passcodeTooShort'))
       return
     }
@@ -1014,6 +1150,7 @@ function SecurityScreen({ onBack, t }) {
     }
     await setPasscode(next)
     setHasCode(true)
+    setLegacyCode(false)
     setCurrent('')
     setNext('')
     setConfirm('')
@@ -1027,6 +1164,9 @@ function SecurityScreen({ onBack, t }) {
       return
     }
     await clearPasscode()
+    // nothing to fall back on without a passcode, so Face ID goes too
+    setFaceIdOn(false)
+    setFaceOn(false)
     setHasCode(false)
     setCurrent('')
     setMsg(t('passcodeRemoved'))
@@ -1036,6 +1176,31 @@ function SecurityScreen({ onBack, t }) {
     <div className="screen">
       <BackButton onBack={onBack} label={t('back')} />
       <p className="section-title">{t('security')}</p>
+      {hasCode && isNativeApp && bio.available && (
+        <div className="card">
+          <div className="row between" style={{ gap: 12 }}>
+            <div>
+              <p className="row-title">{tf(language, 'unlockWith', { name: bioName })}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>
+                {tf(language, 'faceIdNote', { name: bioName })}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={faceOn}
+              aria-label={tf(language, 'unlockWith', { name: bioName })}
+              className={`switch ${faceOn ? 'is-on' : ''}`}
+              onClick={toggleFaceId}
+            />
+          </div>
+          {faceMsg && (
+            <p className="error-text" role="status" style={{ margin: '10px 0 0' }}>
+              {faceMsg}
+            </p>
+          )}
+        </div>
+      )}
       <form
         className="card"
         noValidate
@@ -1044,27 +1209,29 @@ function SecurityScreen({ onBack, t }) {
           handleSet()
         }}
       >
-        <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
+        <p className="pin-title">{hasCode ? t('pinTitleChange') : t('pinTitleSet')}</p>
+        <p className="pin-sub">
           {t('passcodeNote')}
+          {isNativeApp && bio.available ? ` ${tf(language, 'pinNoteFaceId', { name: bioName })}` : ''}
         </p>
 
         {hasCode && (
           <>
             <label className="field-label">{t('currentPasscode')}</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-            />
+            {legacyCode ? (
+              <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label={t('currentPasscode')} />
+            ) : (
+              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} max={12} className="has-gap" />
+            )}
           </>
         )}
 
         <label className="field-label">{t('newPasscode')}</label>
-        <input type="password" inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value)} />
+        <PinField value={next} onChange={setNext} label={t('newPasscode')} />
+        <p className="pin-hint">{t('pinHint')}</p>
 
         <label className="field-label">{t('confirmPasscode')}</label>
-        <input type="password" inputMode="numeric" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <PinField value={confirm} onChange={setConfirm} label={t('confirmPasscode')} className="has-gap" onEnter={handleSet} />
 
         {msg && (
           <p className={msg === t('passcodeSet') || msg === t('passcodeRemoved') ? 'ok-text' : 'error-text'} role="status">
@@ -1087,6 +1254,103 @@ function SecurityScreen({ onBack, t }) {
           </button>
         )}
       </form>
+    </div>
+  )
+}
+
+// One pay period as a spreadsheet, for the person's own records.
+function shiftPeriodKey(key, delta) {
+  let [y, m] = key.split('-').map(Number)
+  m += delta
+  while (m > 12) {
+    m -= 12
+    y += 1
+  }
+  while (m < 1) {
+    m += 12
+    y -= 1
+  }
+  return `${y}-${String(m).padStart(2, '0')}`
+}
+
+function ExportPeriodCard({ t }) {
+  const { transactions, categories, accounts, payDay, currency, language } = useApp()
+  const nowKey = currentPeriodKey(payDay)
+  const [key, setKey] = useState(nowKey)
+  const [msg, setMsg] = useState('')
+  const count = transactions.filter((tx) => inPeriod(tx.date, key, payDay)).length
+  const earliest = transactions.reduce((m, tx) => (tx.date && tx.date < m ? tx.date : m), '9999')
+
+  async function save() {
+    setMsg('')
+    const { text } = periodCsv({
+      transactions,
+      categories,
+      accounts,
+      periodKey: key,
+      payDay,
+      currencyCode: currency?.code || 'EUR',
+      headers: ['csvDate', 'csvDescription', 'csvCategory', 'csvAccount', 'csvIn', 'csvOut', 'csvCurrency', 'csvForeignAmount', 'csvForeignCurrency', 'csvTransfer', 'csvSplit'].map(t),
+      yes: t('csvYes')
+    })
+    const { start, end } = periodIsoBounds(key, payDay)
+    const filename = `gild-${start}-to-${end}.csv`
+    try {
+      if (isNativeApp) await saveBackupFile(filename, text, { share: true })
+      else {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.click()
+        URL.revokeObjectURL(url)
+      }
+    } catch {
+      setMsg(t('backupSaveFailed'))
+    }
+  }
+
+  const prevEnd = periodIsoBounds(shiftPeriodKey(key, -1), payDay).end
+  return (
+    <div className="card export-card">
+      <p className="section-title" style={{ margin: '0 0 4px' }}>
+        {t('exportPeriodTitle')}
+      </p>
+      <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
+        {t('exportPeriodNote')}
+      </p>
+      <div className="row between export-period">
+        <button
+          type="button"
+          className="mini-button"
+          onClick={() => setKey(shiftPeriodKey(key, -1))}
+          disabled={earliest > prevEnd}
+          aria-label={t('previousMonth')}
+        >
+          <i className="ti ti-chevron-left" aria-hidden="true"></i>
+        </button>
+        <div style={{ textAlign: 'center', minWidth: 0 }}>
+          <p className="row-title" style={{ margin: 0 }}>
+            {periodLabelOf(key, payDay, language)}
+          </p>
+          <p className="row-sub" style={{ margin: '2px 0 0' }}>
+            {tf(language, count === 1 ? 'exportPaymentsOne' : 'exportPayments', { n: count })}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="mini-button"
+          onClick={() => setKey(shiftPeriodKey(key, 1))}
+          disabled={key >= nowKey}
+          aria-label={t('nextMonth')}
+        >
+          <i className="ti ti-chevron-right" aria-hidden="true"></i>
+        </button>
+      </div>
+      <button type="button" className="secondary-button" style={{ width: '100%', margin: 0 }} onClick={save} disabled={count === 0}>
+        <i className="ti ti-file-spreadsheet" aria-hidden="true"></i> {t('exportSaveSheet')}
+      </button>
+      {msg && <p className="error-text" style={{ margin: '10px 0 0' }}>{msg}</p>}
     </div>
   )
 }
@@ -1273,6 +1537,8 @@ function DataScreen({ onBack, t }) {
           )}
         </div>
       )}
+
+      <ExportPeriodCard t={t} />
 
       <p className="section-title">{t('importTransactionsTitle')}</p>
       <div className="card">
@@ -1477,6 +1743,12 @@ export default function Settings({ initialView }) {
     return (
       <SubScreenSwipeWrapper onBack={back}>
         <CategoriesScreen onBack={back} t={t} />
+      </SubScreenSwipeWrapper>
+    )
+  if (view === 'rules')
+    return (
+      <SubScreenSwipeWrapper onBack={back}>
+        <ShopRulesScreen onBack={back} t={t} />
       </SubScreenSwipeWrapper>
     )
   if (view === 'applepay')

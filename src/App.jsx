@@ -9,6 +9,7 @@ import AddBill from './screens/AddBill.jsx'
 import Balances from './screens/Balances.jsx'
 import Subscriptions from './screens/Subscriptions.jsx'
 import PaydayPlan from './screens/PaydayPlan.jsx'
+import PaydayReview from './screens/PaydayReview.jsx'
 import TripDetail from './screens/TripDetail.jsx'
 import UndoToast from './components/UndoToast.jsx'
 import NoticeToast from './components/NoticeToast.jsx'
@@ -75,8 +76,9 @@ function CancelBar({ onCancel }) {
 export default function App() {
   const [tab, setTab] = useState('dashboard')
   const [navStack, setNavStack] = useState(['dashboard'])
-  const [overlay, setOverlay] = useState(null) // 'addTransaction' | 'addBill' | 'plan' | 'trip' | null
+  const [overlay, setOverlay] = useState(null) // 'addTransaction' | 'addBill' | 'plan' | 'review' | 'trip' | null
   const [tripSlug, setTripSlug] = useState(null) // which trip the 'trip' overlay shows
+  const [reviewKey, setReviewKey] = useState(null) // which period the 'review' overlay looks back at
   const [editingTx, setEditingTx] = useState(null)
   const [editingBill, setEditingBill] = useState(null)
   const [categoryDrillDown, setCategoryDrillDown] = useState(null)
@@ -290,6 +292,12 @@ export default function App() {
     <>
           {overlay === 'addTransaction' && (
             <AddTransaction
+              // a new key when Log again turns the edit into a new payment
+              key={editingTx?.id || editingTx?._repeat || 'new'}
+              onRepeat={(next) => {
+                dirty.current = false
+                setEditingTx(next)
+              }}
               dialog={desktop}
               onCancel={cancelOverlay}
               prefill={editingTx}
@@ -307,6 +315,15 @@ export default function App() {
             />
           )}
           {overlay === 'plan' && <PaydayPlan onDone={closeOverlay} />}
+          {overlay === 'review' && (
+            <PaydayReview
+              periodKey={reviewKey}
+              onPlan={() => {
+                // the review's history entry becomes the plan's
+                setOverlay('plan')
+              }}
+            />
+          )}
           {overlay === 'trip' && <TripDetail slug={tripSlug} />}
           {overlay === 'addBill' && (
             <AddBill prefill={editingBill} editingId={editingBill?.id} onDone={closeOverlay} />
@@ -333,7 +350,7 @@ export default function App() {
             </div>
           )}
           {desktop && overlay && (
-            <DeskDialog onCancel={cancelOverlay} wide={overlay === 'plan' || overlay === 'trip'}>
+            <DeskDialog onCancel={cancelOverlay} wide={overlay === 'plan' || overlay === 'trip' || overlay === 'review'}>
               {overlayEl}
             </DeskDialog>
           )}
@@ -345,6 +362,10 @@ export default function App() {
               onSelectCategory={openCategory}
               onNavigate={handleTabChange}
               onPlan={() => openOverlay('plan')}
+              onReview={(key) => {
+                setReviewKey(key)
+                openOverlay('review')
+              }}
               onOpenTrip={(slug) => {
                 setTripSlug(slug)
                 openOverlay('trip')

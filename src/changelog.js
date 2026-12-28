@@ -1,6 +1,32 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.6.1',
+    summary: 'A clearer PIN',
+    changes: [
+      'The passcode is now called a PIN, and it\'s numbers only, 4 to 8 of them. Letters and anything else typed or pasted are dropped',
+      'Each PIN field is a row of dots that fill in gold as you type, four to start and one more for each number past four, with "4 to 8 numbers" under New PIN',
+      'The lock screen uses the same dots under "Enter your PIN" and opens as soon as the right PIN is typed. Face ID still comes up first when it\'s on',
+      'A passcode set before with letters in it still works, and can be changed to a PIN from Security'
+    ]
+  },
+  {
+    version: '2.6.0',
+    summary: 'Other currencies, splits, shop rules and Face ID',
+    changes: [
+      'A payment can be in another currency, like reais in Brazil. Gild gets that day\'s rate, saves the euro figure and keeps what you paid next to it. The rate can be typed in by hand, and a bank statement later puts in the bank\'s own figure',
+      'A payment can be split across categories, like one shop that was half food and half household',
+      'Log again repeats a payment for today in one tap',
+      'Bills shows repeat charges that aren\'t bills yet, and adds one as a bill already paid for this month',
+      'Shop rules in Settings: when a payment\'s name has these words, Gild files it under that category. Changing a payment\'s category offers to make one',
+      'Data & backup can save any pay period as a spreadsheet',
+      'When a new pay period starts, a review of the last one shows what came in, what went out, how the budgets did and the biggest spends',
+      'The iPhone app can unlock with Face ID, with the passcode still there if Face ID doesn\'t work',
+      'On a desktop with Insights closed, the trend chart stays a normal height with each period\'s figures under it, and dialogs no longer slide under the sidebar on a smaller window',
+      'Small tags are easier to read'
+    ]
+  },
+  {
     version: '2.5.0',
     summary: 'Bills that change, renamed categories and Log expense',
     changes: [

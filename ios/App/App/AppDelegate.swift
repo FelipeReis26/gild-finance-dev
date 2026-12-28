@@ -88,10 +88,69 @@ public class PdfTextPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-// The app's web view controller, so the PdfText plugin above gets registered.
+// MARK: - Face ID
+//
+// Unlocking with Face ID (or Touch ID) instead of typing the passcode. The
+// passcode stays as the fallback: this only answers "is it him?", it never
+// sees or stores the passcode, and nothing leaves the phone.
+import LocalAuthentication
+
+@objc(BiometricPlugin)
+public class BiometricPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "BiometricPlugin"
+    public let jsName = "Biometric"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "authenticate", returnType: CAPPluginReturnPromise)
+    ]
+
+    // { available, kind: "faceID" | "touchID" | "opticID" | "none" }
+    @objc func status(_ call: CAPPluginCall) {
+        let context = LAContext()
+        var error: NSError?
+        let ok = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        var kind = "none"
+        switch context.biometryType {
+        case .faceID: kind = "faceID"
+        case .touchID: kind = "touchID"
+        default:
+            if #available(iOS 17.0, *), context.biometryType == .opticID { kind = "opticID" }
+        }
+        call.resolve(["available": ok, "kind": kind])
+    }
+
+    // Resolves { ok: true } when it's him; { ok: false, reason } when it was
+    // cancelled, failed or isn't set up, so the passcode can take over.
+    @objc func authenticate(_ call: CAPPluginCall) {
+        let context = LAContext()
+        // no "Enter Password" button: the app's own passcode is the fallback
+        context.localizedFallbackTitle = ""
+        let reason = call.getString("reason") ?? "Unlock GILD"
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { success, error in
+            DispatchQueue.main.async {
+                if success {
+                    call.resolve(["ok": true])
+                } else {
+                    let code = (error as? LAError)?.code
+                    let why: String
+                    switch code {
+                    case .userCancel?, .systemCancel?, .appCancel?: why = "cancelled"
+                    case .biometryNotAvailable?, .biometryNotEnrolled?: why = "unavailable"
+                    case .biometryLockout?: why = "locked"
+                    default: why = "failed"
+                    }
+                    call.resolve(["ok": false, "reason": why])
+                }
+            }
+        }
+    }
+}
+
+// The app's web view controller, so the plugins above get registered.
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(PdfTextPlugin())
+        bridge?.registerPluginInstance(BiometricPlugin())
     }
 }
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { detectStatement, detectPdfStatement, suggestAccount, prepareImport, importCategories } from '../statements.js'
 import { pdfLines } from '../pdfText.js'
-import { importStatementRows, anchorFromStatement, anchorCheckedAt } from '../db.js'
+import { importStatementRows, anchorFromStatement, anchorCheckedAt, getShopRules } from '../db.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
 
 // The account last used for each kind of statement (bank + product), so a
@@ -63,9 +63,10 @@ export default function StatementImport({ onDone, onCancel }) {
     }
   }
 
-  function check() {
+  async function check() {
     rememberAccountFor(parsed, accountId)
-    setPrep(prepareImport({ parsed, accountId, transactions, bills, categories, accounts, payDay, currencyCode: currency?.code || 'EUR' }))
+    const rules = await getShopRules()
+    setPrep(prepareImport({ parsed, accountId, transactions, bills, categories, accounts, payDay, currencyCode: currency?.code || 'EUR', rules }))
     setOverrides({})
   }
 
@@ -83,7 +84,9 @@ export default function StatementImport({ onDone, onCancel }) {
     }
     setBusy(true)
     const rows = fresh.map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
-    const res = await importStatementRows(rows)
+    // payments logged in another currency, now at the bank's own figure
+    const fixes = prep.rows.filter((r) => r.status === 'duplicate' && r.fixAmount > 0)
+    const res = await importStatementRows([...rows, ...fixes])
     // The statement's closing balance becomes the account's balance, unless
     // the account already has a newer one (an older statement imported late).
     const acct = accounts.find((a) => a.id === accountId)
@@ -129,8 +132,13 @@ export default function StatementImport({ onDone, onCancel }) {
       <div className="screen">
         <div className="card scan-drop">
           <i className="ti ti-circle-check scan-icon" style={{ color: 'var(--credit)' }} aria-hidden="true"></i>
-          <p className="section-title">{tf(language, 'importAdded', { n: result.added })}</p>
+          <p className="section-title">
+            {result.added === 0 && result.fixed > 0
+              ? tf(language, result.fixed === 1 ? 'importFxFixedOne' : 'importFxFixed', { n: result.fixed })
+              : tf(language, 'importAdded', { n: result.added })}
+          </p>
           {result.billsMarked > 0 && <p className="muted center">{tf(language, 'importBillsMarked', { n: result.billsMarked })}</p>}
+          {result.fixed > 0 && result.added > 0 && <p className="muted center">{tf(language, result.fixed === 1 ? 'importFxFixedOne' : 'importFxFixed', { n: result.fixed })}</p>}
           <button type="button" className="primary-button" onClick={onDone}>
             {t('done')}
           </button>
@@ -188,6 +196,7 @@ export default function StatementImport({ onDone, onCancel }) {
 
   const chipFor = (r) => {
     if (r.status === 'foreign') return { cls: '', icon: 'ti-currency', text: t('importForeign') }
+    if (r.fixAmount > 0) return { cls: 'gold', icon: 'ti-currency', text: tf(language, 'importFxFix', { from: money(r.estimate), to: money(r.fixAmount) }) }
     if (r.status !== 'new') return { cls: '', icon: 'ti-copy', text: r.status === 'mirror' ? t('importMirror') : t('importAlready') }
     if (overrides[r.key]) return null
     if (r.billId) {
@@ -197,6 +206,10 @@ export default function StatementImport({ onDone, onCancel }) {
     if (r.transfer) {
       const far = r.counterAccountId ? accountName(r.counterAccountId) : null
       return { cls: 'green', icon: 'ti-arrows-exchange', text: far ? tf(language, r.type === 'expense' ? 'importTransferTo' : 'importTransferFrom', { name: far }) : t('importTransfer') }
+    }
+    if (r.why === 'rule' && catById[r.categoryId]) {
+      const c = catById[r.categoryId]
+      return { cls: 'gold', icon: c.icon, text: tf(language, 'importByRule', { name: c.name }) }
     }
     if (r.why === 'learned' && catById[r.categoryId]) {
       const c = catById[r.categoryId]
@@ -294,8 +307,12 @@ export default function StatementImport({ onDone, onCancel }) {
         ))}
       </div>
 
-      <button type="button" className="primary-button" onClick={add} disabled={busy || prep.counts.new === 0}>
-        {prep.counts.new === 0 ? t('importNothingNew') : tf(language, 'importAddN', { n: prep.counts.new })}
+      <button type="button" className="primary-button" onClick={add} disabled={busy || (prep.counts.new === 0 && !prep.counts.fixes)}>
+        {prep.counts.new === 0
+          ? prep.counts.fixes
+            ? tf(language, prep.counts.fixes === 1 ? 'importFxUpdateOne' : 'importFxUpdate', { n: prep.counts.fixes })
+            : t('importNothingNew')
+          : tf(language, 'importAddN', { n: prep.counts.new })}
       </button>
       <button type="button" className="secondary-button" onClick={() => setPrep(null)}>
         {t('back')}

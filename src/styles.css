@@ -3404,3 +3404,19 @@ html.dk-locked {
   line-height: 1.45;
 }
 .lock-pin { margin-bottom: 14px; }
+
+/* Forgot PIN and two step sign in */
+.code-field { position: relative; margin-bottom: 6px; }
+.code-field input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; margin: 0; padding: 0; border: 0; z-index: 1; caret-color: transparent; }
+.code-boxes { display: flex; gap: 8px; justify-content: space-between; }
+.code-boxes span { flex: 1; height: 52px; border: 1px solid var(--rule-soft); border-radius: 12px; background: var(--plate-2); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); transition: border-color .15s ease; }
+.code-boxes span.is-focus { border-color: var(--rule-gold); }
+@media (prefers-reduced-motion: reduce) { .code-boxes span { transition: none; } }
+.forgot-link { display: block; width: 100%; background: none; border: 0; color: var(--ink-2); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-soft); padding: 12px 0 2px; text-align: center; cursor: pointer; min-height: 44px; }
+.reset-acct { display: flex; align-items: center; gap: 10px; border: 1px solid var(--rule-soft); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; font-size: 14px; min-width: 0; }
+.reset-acct > i { color: var(--gold); font-size: 18px; flex: none; }
+.reset-acct > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reset-acct span { color: var(--ink-2); font-size: 12px; display: block; }
+.twostep-qr { width: 168px; height: 168px; margin: 4px auto 12px; border-radius: 10px; background: #fff; padding: 8px; display: block; }
+.twostep-key { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); text-align: center; letter-spacing: 0.14em; margin: 0 0 14px; word-break: break-all; user-select: all; -webkit-user-select: all; }
+.step-list { margin: 0 0 14px; padding-left: 18px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }

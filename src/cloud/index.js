@@ -129,6 +129,61 @@ function stop() {
   }
 }
 
+// After the password (and the code, with two step sign in): unlock the data
+// key and say what the screen asks next.
+async function openAccount(password) {
+  const { data } = await client.auth.getUser()
+  const user = data.user
+  setStatus({ email: user.email, recovery: false })
+  let vault = await remote.getVault()
+  if (!vault) {
+    const made = await createVault(password)
+    await remote.saveVault(made.vault)
+    dataKey = made.dataKey
+  } else {
+    try {
+      dataKey = await openVault(vault, password)
+    } catch {
+      // The password was reset since the vault was locked. A device that was
+      // signed in still has the data key: lock it with the new password.
+      const kept = linkedUser() === user.id ? await loadKey() : null
+      if (!kept) return { next: 'relock', localCount: localTransactionCount() }
+      dataKey = kept
+      await remote.saveVault(await rewrapVault(dataKey, password))
+    }
+  }
+  await saveKey(dataKey)
+  makeSync()
+  const remoteCount = await remote.countRecords()
+  const localCount = localTransactionCount()
+  const wasLinked = linkedUser() === user.id
+  if (remoteCount === 0 && localCount > 0) return { next: 'upload', localCount }
+  if (remoteCount > 0 && localCount > 0 && !wasLinked) return { next: 'choose', localCount, remoteCount }
+  localStorage.setItem(USER_KEY, user.id)
+  if (remoteCount > 0 && !wasLinked) await sync.replaceLocalWithRemote()
+  start()
+  return { next: 'done' }
+}
+
+// --- two step sign in (an authenticator app code, Supabase TOTP) --------------------
+async function verifiedFactor(c) {
+  const { data, error } = await c.auth.mfa.listFactors()
+  if (error) throw error
+  return (data?.totp || []).find((f) => f.status === 'verified') || null
+}
+
+async function needsCode(c) {
+  const { data } = await c.auth.mfa.getAuthenticatorAssuranceLevel()
+  return data?.nextLevel === 'aal2' && data?.currentLevel !== 'aal2'
+}
+
+async function verifyCode(c, code, factor) {
+  const f = factor || (await verifiedFactor(c))
+  if (!f) return
+  const { error } = await c.auth.mfa.challengeAndVerify({ factorId: f.id, code: String(code || '') })
+  if (error) throw Object.assign(new Error('wrong code'), { code: 'wrong_code', cause: error })
+}
+
 // --- public API -----------------------------------------------------------------------
 export const cloud = {
   configured: cloudConfigured,
@@ -153,6 +208,11 @@ export const cloud = {
       const user = data?.session?.user
       if (!user) return
       setStatus({ email: user.email })
+      // two step sign in was turned on and this session hasn't given a code yet
+      if (await needsCode(c)) {
+        setStatus({ state: 'locked' })
+        return
+      }
       dataKey = await loadKey()
       if (!dataKey || linkedUser() !== user.id) {
         setStatus({ state: 'locked' })
@@ -176,42 +236,20 @@ export const cloud = {
   // Returns what the screen should ask next:
   // 'done' | 'upload' (account empty, device has data) |
   // 'choose' (both have data, never linked) | 'relock' (password was reset elsewhere).
+  // 'code' too: two step sign in is on, so finishSignIn(password, code) comes next.
   async signIn(email, password) {
     const c = await getClient()
-    const { data, error } = await c.auth.signInWithPassword({ email, password })
+    const { error } = await c.auth.signInWithPassword({ email, password })
     if (error) throw error
-    const user = data.user
-    setStatus({ email: user.email, recovery: false })
-    let vault = await remote.getVault()
-    if (!vault) {
-      const made = await createVault(password)
-      await remote.saveVault(made.vault)
-      dataKey = made.dataKey
-    } else {
-      try {
-        dataKey = await openVault(vault, password)
-      } catch {
-        // The password was reset since the vault was locked. A device that was
-        // signed in still has the data key: lock it with the new password.
-        const kept = linkedUser() === user.id ? await loadKey() : null
-        if (!kept) return { next: 'relock', localCount: localTransactionCount() }
-        dataKey = kept
-        await remote.saveVault(await rewrapVault(dataKey, password))
-      }
-    }
-    await saveKey(dataKey)
-    makeSync()
-    const remoteCount = await remote.countRecords()
-    const localCount = localTransactionCount()
-    const wasLinked = linkedUser() === user.id
-    if (remoteCount === 0 && localCount > 0) return { next: 'upload', localCount }
-    if (remoteCount > 0 && localCount > 0 && !wasLinked) return { next: 'choose', localCount, remoteCount }
-    localStorage.setItem(USER_KEY, user.id)
-    if (remoteCount > 0 && !wasLinked) await sync.replaceLocalWithRemote()
-    start()
-    return { next: 'done' }
+    if (await needsCode(c)) return { next: 'code' }
+    return openAccount(password)
   },
 
+  async finishSignIn(password, code) {
+    const c = await getClient()
+    await verifyCode(c, code)
+    return openAccount(password)
+  },
   // Account empty (or reset): send this device's data up.
   async uploadThisDevice() {
     const { data } = await client.auth.getUser()
@@ -250,6 +288,77 @@ export const cloud = {
     const { error } = await c.auth.updateUser({ password: newPassword })
     if (error) throw error
     if (dataKey) await remote.saveVault(await rewrapVault(dataKey, newPassword))
+  },
+
+  // Two step sign in, for Settings → Security.
+  async twoStepStatus() {
+    const c = await getClient()
+    return { on: Boolean(await verifiedFactor(c)) }
+  },
+
+  // Returns the QR code (an SVG data URL) and the key to type by hand.
+  async startTwoStep() {
+    const c = await getClient()
+    // a setup that was started and never finished is cleared first
+    const { data: list } = await c.auth.mfa.listFactors()
+    for (const f of list?.all || []) if (f.factor_type === 'totp' && f.status !== 'verified') await c.auth.mfa.unenroll({ factorId: f.id })
+    const { data, error } = await c.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Gild', issuer: 'Gild' })
+    if (error) throw error
+    return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret }
+  },
+
+  async finishTwoStep(factorId, code) {
+    const c = await getClient()
+    await verifyCode(c, code, { id: factorId })
+  },
+
+  async cancelTwoStep(factorId) {
+    const c = await getClient()
+    try {
+      await c.auth.mfa.unenroll({ factorId })
+    } catch {
+      // nothing to clear
+    }
+  },
+
+  // Asks for a code first, so the switch alone can't turn it off.
+  async turnOffTwoStep(code) {
+    const c = await getClient()
+    const f = await verifiedFactor(c)
+    if (!f) return
+    await verifyCode(c, code, f)
+    const { error } = await c.auth.mfa.unenroll({ factorId: f.id })
+    if (error) throw error
+  },
+
+  // Forgot PIN. Null when this device isn't signed in to an account, so there's
+  // nothing to check against. Otherwise the email and whether a code is needed.
+  async pinResetInfo() {
+    if (!cloudConfigured || !linkedUser()) return null
+    const c = await getClient()
+    const { data } = await c.auth.getSession()
+    const user = data?.session?.user
+    if (!user || user.id !== linkedUser()) return null
+    let twoStep = (user.factors || []).some((f) => f.factor_type === 'totp' && f.status === 'verified')
+    try {
+      twoStep = Boolean(await verifiedFactor(c))
+    } catch {
+      // offline: go by what the session knew
+    }
+    return { email: user.email, twoStep }
+  },
+
+  // The password (and code) of the account this device is signed in to.
+  // Throws on a wrong password or code; resolves when it's really them.
+  async checkForPinReset(password, code) {
+    const c = await getClient()
+    const email = status.email || (await c.auth.getSession()).data?.session?.user?.email
+    const { data, error } = await c.auth.signInWithPassword({ email, password })
+    if (error) throw error
+    if (data.user.id !== linkedUser()) throw new Error('Invalid login credentials')
+    if (await needsCode(c)) await verifyCode(c, code)
+    // a device that was waiting on its code can carry on syncing now
+    if (!started) await cloud.init()
   },
 
   async sendPasswordReset(email) {

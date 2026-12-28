@@ -18,6 +18,37 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="GILD" />
     <meta name="theme-color" content="#0E0F12" />
+    <!-- The opening splash: drawn here so it shows before any script loads. It
+         starts from the diamond the iPhone launch image draws (same size and
+         place: that image is 2732px square, scaled to fill the screen), winds a
+         chapter ring in around it and settles GILD underneath. src/splash.js
+         takes it away once the app is ready, never before 1 second. -->
+    <style>
+      html, body { background: #0E0F12; }
+      #splash { position: fixed; inset: 0; z-index: 9999; background: #0E0F12; pointer-events: none;
+        --u: min(calc(max(100vw, 100vh) / 2732), 0.36px); --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+      #splash.is-out { opacity: 0; transform: scale(1.035); transition: opacity .35s var(--ease), transform .35s var(--ease); }
+      #splash .gem { position: absolute; left: calc(50% - var(--u) * 204); top: calc(50% - var(--u) * 137); width: calc(var(--u) * 407); height: calc(var(--u) * 345); overflow: visible; }
+      #splash .edge { fill: none; stroke: #C9A96A; stroke-width: 10; stroke-linejoin: round; }
+      #splash .facet { fill: none; stroke: #C9A96A; stroke-opacity: .55; stroke-width: 4.5; stroke-linejoin: round; }
+      #splash .glint { transform: translateX(-200px); }
+      #splash .ring { position: absolute; left: 50%; top: calc(50% + var(--u) * 35); width: calc(var(--u) * 792); height: calc(var(--u) * 792); transform: translate(-50%, -50%); overflow: visible; }
+      #splash .ring line { stroke: #C9A96A; stroke-linecap: round; opacity: 0; }
+      #splash .ring .minor { stroke-width: 1.4; stroke-opacity: .45; }
+      #splash .ring .major { stroke-width: 2.2; }
+      #splash .word { position: absolute; left: 0; right: 0; top: calc(50% + var(--u) * 492); text-align: center; font: 600 calc(var(--u) * 88) / 1 'Cinzel', serif; letter-spacing: .34em; padding-left: .34em; color: #C9A96A; opacity: 0; }
+      #splash.run .ring line { animation: gild-tick .26s var(--ease) forwards; }
+      #splash.run .glint { animation: gild-glint .75s ease-in-out .1s forwards; }
+      #splash.run .word.is-ready { animation: gild-settle .55s var(--ease) forwards; }
+      @keyframes gild-tick { to { opacity: 1; } }
+      @keyframes gild-glint { from { transform: translateX(-200px); } to { transform: translateX(480px); } }
+      @keyframes gild-settle { from { opacity: 0; transform: translateY(8px); letter-spacing: .44em; } to { opacity: 1; transform: none; letter-spacing: .34em; } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash.run .ring line, #splash.run .word.is-ready { animation: none; opacity: 1; }
+        #splash.run .glint { animation: none; }
+        #splash.is-out { transform: none; }
+      }
+    </style>
   </head>
   <body>
     <!--
@@ -42,6 +73,57 @@
         list), chosen verbally by the user; seed cbdfe1ec.
       FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
     -->
+    <div id="splash" aria-hidden="true">
+      <svg class="gem" viewBox="0 0 407 345">
+        <defs>
+          <linearGradient id="splash-glint" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#FFF4D8" stop-opacity="0" />
+            <stop offset=".5" stop-color="#FFF4D8" stop-opacity=".5" />
+            <stop offset="1" stop-color="#FFF4D8" stop-opacity="0" />
+          </linearGradient>
+          <clipPath id="splash-gem"><polygon points="90,5 317,5 400,116 203.5,339 6,116" /></clipPath>
+        </defs>
+        <g clip-path="url(#splash-gem)"><rect class="glint" x="0" y="-20" width="100" height="400" fill="url(#splash-glint)" /></g>
+        <polyline class="facet" points="90,5 104,116 203.5,339 303,116 317,5" />
+        <polyline class="facet" points="104,116 203,5 303,116" />
+        <line class="facet" x1="6" y1="116" x2="400" y2="116" />
+        <polygon class="edge" points="90,5 317,5 400,116 203.5,339 6,116" />
+      </svg>
+      <svg class="ring" viewBox="-135 -135 270 270"></svg>
+      <div class="word">GILD</div>
+    </div>
+    <script>
+      ;(function () {
+        window.__gildSplashStart = performance.now()
+        var el = document.getElementById('splash')
+        var ring = el.querySelector('.ring')
+        var ns = 'http://www.w3.org/2000/svg'
+        for (var i = 0; i < 60; i++) {
+          var major = i % 5 === 0
+          var a = (i / 60) * Math.PI * 2
+          var r2 = major ? 110 : 116
+          var l = document.createElementNS(ns, 'line')
+          l.setAttribute('x1', (Math.sin(a) * 124).toFixed(2))
+          l.setAttribute('y1', (-Math.cos(a) * 124).toFixed(2))
+          l.setAttribute('x2', (Math.sin(a) * r2).toFixed(2))
+          l.setAttribute('y2', (-Math.cos(a) * r2).toFixed(2))
+          l.setAttribute('class', major ? 'major' : 'minor')
+          l.style.animationDelay = ((i / 60) * 0.42).toFixed(3) + 's'
+          ring.appendChild(l)
+        }
+        el.classList.add('run')
+        // a start that never finishes shouldn't stay hidden behind the splash
+        setTimeout(function () { if (el.isConnected) { el.classList.add('is-out'); setTimeout(function () { el.remove() }, 400) } }, 12000)
+        // GILD waits for its typeface (up to 0.7s) so it never swaps mid settle
+        var word = el.querySelector('.word')
+        var shown = false
+        var show = function () { if (!shown) { shown = true; word.classList.add('is-ready') } }
+        setTimeout(function () {
+          if (document.fonts && document.fonts.load) document.fonts.load('600 30px Cinzel').then(show, show)
+          setTimeout(show, 400)
+        }, 300)
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

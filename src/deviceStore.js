@@ -116,6 +116,10 @@ function watchLocalStorage() {
   window.addEventListener('pagehide', () => flush())
 }
 
+// Write the copy on the device now, rather than after the usual short wait
+// (before a reload, say). Does nothing in a browser.
+export const saveDeviceDataNow = () => (isNativeApp ? flush() : Promise.resolve())
+
 // Call once, before db.js is imported (it reads localStorage on import).
 export async function loadDeviceData() {
   if (!isNativeApp) return

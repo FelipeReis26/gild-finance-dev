@@ -22,6 +22,8 @@ import { backFromSubView, setSubViewHistory } from './subview.js'
 import { isNativeApp } from './deviceStore.js'
 import { t as translate } from './i18n.js'
 import { useApp } from './context/AppContext.jsx'
+import { relockAfterMs } from './pin.js'
+import { getRelock } from './lockPrefs.js'
 import { useDesktop } from './useDesktop.js'
 import DeskDialog from './components/DeskDialog.jsx'
 
@@ -29,8 +31,6 @@ import DeskDialog from './components/DeskDialog.jsx'
 // heaviest screens, so they load the first time they're opened.
 const ScanImport = lazy(() => import('./screens/ScanImport.jsx'))
 const Settings = lazy(() => import('./screens/Settings.jsx'))
-
-const RELOCK_AFTER_MS = 60 * 1000
 
 // In a browser, opening a form or another screen adds a history entry, so
 // the browser's back button (and a mouse's back button) does what the
@@ -83,6 +83,7 @@ export default function App() {
   const [editingBill, setEditingBill] = useState(null)
   const [categoryDrillDown, setCategoryDrillDown] = useState(null)
   const [locked, setLocked] = useState(null) // null = checking, true/false after
+  const opened = useRef(false) // the app has been shown since it opened
   const [needsOnboarding, setNeedsOnboarding] = useState(null)
   const [settingsInitialView, setSettingsInitialView] = useState(null)
   const desktop = useDesktop()
@@ -93,8 +94,9 @@ export default function App() {
   }, [])
 
   // The passcode used to be asked only on a cold start, and an iPhone mostly
-  // resumes the app instead. Away for a minute or more locks it again; a
-  // quick look at the bank app and back doesn't.
+  // resumes the app instead. Away for longer than the "Lock again" choice in
+  // Security locks it again (every time, with 10 seconds of grace, unless
+  // it's set to 1 or 5 minutes).
   useEffect(() => {
     let hiddenAt = null
     const onVisibility = async () => {
@@ -102,7 +104,7 @@ export default function App() {
         hiddenAt = Date.now()
         return
       }
-      if (hiddenAt && Date.now() - hiddenAt >= RELOCK_AFTER_MS && (await getPasscode())) setLocked(true)
+      if (hiddenAt && Date.now() - hiddenAt >= relockAfterMs(getRelock()) && (await getPasscode())) setLocked(true)
       hiddenAt = null
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -271,7 +273,10 @@ export default function App() {
   const edgeSwipe = useEdgeSwipeBack(goBack)
 
   if (locked === null || needsOnboarding === null) return null
-  if (locked) return <Lock onUnlock={() => setLocked(false)} />
+  // Opening Gild cold, the lock comes first. Locking again later covers the
+  // app instead of closing it, so a half typed form or a scanned receipt is
+  // still there once it's unlocked.
+  if (locked && !opened.current) return <Lock onUnlock={() => setLocked(false)} />
   if (needsOnboarding)
     return (
       <>
@@ -332,11 +337,21 @@ export default function App() {
   )
   // On desktop the screen underneath stays drawn.
   const showScreen = !overlay || desktop
+  opened.current = true
 
   return (
     <AppProvider>
       <AddToHomeScreenBanner />
-      <div className={desktop ? 'app-shell is-desktop' : 'app-shell'} {...edgeSwipe}>
+      {locked && (
+        <div className="lock-layer">
+          <Lock onUnlock={() => setLocked(false)} />
+        </div>
+      )}
+      <div
+        className={desktop ? 'app-shell is-desktop' : 'app-shell'}
+        {...edgeSwipe}
+        {...(locked ? { inert: '', 'aria-hidden': true } : null)}
+      >
         <main
           className="app-main"
           data-tab={tab}

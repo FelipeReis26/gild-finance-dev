@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { updateWidgets, widgetSummary, widgetFiguresHidden } from '../widgets.js'
 import { useApp } from '../context/AppContext.jsx'
 import BreakdownRing from '../components/BreakdownRing.jsx'
 import ApplePayCard from '../components/ApplePayCard.jsx'
@@ -86,6 +87,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   const over = left < 0
   const perDay = isCurrent && daysRemaining > 0 ? left / daysRemaining : null
   const endLabel = end.toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  // The iPhone widgets show the same as the dial. Sent only when the figures
+  // change (see src/widgets.js), so this costs nothing on most renders.
+  if (isCurrent) updateWidgets(widgetSummary({ left, start, end, byCategory: summary.byCategory, currency, language, hidden: widgetFiguresHidden() }))
   const goals = (balances || [])
     .filter((a) => (a.type === 'savings' || a.type === 'debt') && a.goal)
     .map((a) => ({ account: a, p: goalProgress(a, bills, payDay) }))

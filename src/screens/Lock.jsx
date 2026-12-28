@@ -5,9 +5,12 @@ import { authenticate, isFaceIdOn } from '../biometric.js'
 import { cloud } from '../cloud/index.js'
 import { friendlyError } from './CloudSignIn.jsx'
 import { saveDeviceDataNow } from '../deviceStore.js'
-import PinField from '../components/PinField.jsx'
+import PinField, { WRONG_MS } from '../components/PinField.jsx'
 import CodeField from '../components/CodeField.jsx'
-import { isLegacyCode, isValidPin, pinLength, CODE_LENGTH, resetWaitLeft, afterWrongTry } from '../pin.js'
+import { isLegacyCode, isValidPin, pinLength, CODE_LENGTH, resetWaitLeft, afterWrongTry, afterWrongPin, lockWaitLeft, formatWait } from '../pin.js'
+import { readLockTries, saveLockTries } from '../lockPrefs.js'
+import { haptic } from '../haptics.js'
+import { clearWidgets } from '../widgets.js'
 
 // Wrong tries at Forgot PIN, kept on this device only (not synced).
 const TRIES_KEY = 'ft_pin_reset_tries'
@@ -19,8 +22,13 @@ const readTries = () => {
   }
 }
 
-export default function Lock({ onUnlock }) {
+export default function Lock({ onUnlock: openApp }) {
   const [code, setCode] = useState('')
+  // wrong PINs here: after 5, a wait (see afterWrongPin in pin.js)
+  const [tries, setTries] = useState(readLockTries)
+  const [now, setNow] = useState(Date.now())
+  const [shake, setShake] = useState(0)
+  const clearing = useRef(null)
   const [error, setError] = useState('')
   const [lang, setLang] = useState('en')
   // null until loaded; a code with letters in it (set before PINs were numbers only) keeps a plain field
@@ -31,6 +39,39 @@ export default function Lock({ onUnlock }) {
   const asking = useRef(false)
 
   const t = (key) => translate(lang, key)
+  const waitLeft = lockWaitLeft(tries, now)
+
+  // the countdown ticks while there's a wait
+  useEffect(() => {
+    if (!lockWaitLeft(tries)) return
+    const id = setInterval(() => {
+      setNow(Date.now())
+      if (!lockWaitLeft(tries)) clearInterval(id)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [tries])
+  useEffect(() => () => clearTimeout(clearing.current), [])
+
+  // any way in (the PIN, Face ID or Forgot PIN) clears the wrong PIN count
+  function onUnlock() {
+    saveLockTries(null)
+    openApp()
+  }
+
+  function wrongPin() {
+    const next = afterWrongPin(tries)
+    saveLockTries(next)
+    setTries(next)
+    setNow(Date.now())
+    const waiting = lockWaitLeft(next) > 0
+    if (waiting) haptic.firm()
+    else haptic.wrong()
+    setError(waiting ? '' : t('incorrectPasscode'))
+    setShake((n) => n + 1)
+    // the dots stay coral while the row shakes, then clear
+    clearTimeout(clearing.current)
+    clearing.current = setTimeout(() => setCode(''), WRONG_MS)
+  }
 
   async function tryFaceId(language) {
     if (!faceId || asking.current) return
@@ -51,22 +92,39 @@ export default function Lock({ onUnlock }) {
   }, [])
 
   async function handleUnlock(value = code) {
+    if (lockWaitLeft(readLockTries())) return
     const saved = await getPasscode()
     if (value === saved) {
+      haptic.right()
       onUnlock()
-    } else {
-      setError(t('incorrectPasscode'))
-      setCode('')
-    }
+    } else wrongPin()
   }
 
   const legacy = isLegacyCode(stored)
 
   function typePin(value) {
+    if (waitLeft) return
     setCode(value)
     setError('')
-    // the right PIN opens straight away, no need to tap Unlock
-    if (stored && value.length === stored.length && value === stored) onUnlock()
+    // the right PIN opens straight away, no need to tap Unlock; a wrong one
+    // as long as the PIN shakes and clears
+    if (stored && value.length === stored.length) {
+      if (value === stored) {
+        haptic.right()
+        onUnlock()
+      } else wrongPin()
+    }
+  }
+
+  const waitText = () => {
+    const [before, after = ''] = translate(lang, 'lockWait').split('{time}')
+    return (
+      <p className="lock-wait" role="status">
+        {before}
+        <b>{formatWait(waitLeft)}</b>
+        {after}
+      </p>
+    )
   }
 
   const shell = (children) => (
@@ -107,6 +165,7 @@ export default function Lock({ onUnlock }) {
         <input
           type="password"
           autoFocus={!faceId}
+          disabled={waitLeft > 0}
           value={code}
           aria-label={t('enterPasscode')}
           onChange={(e) => setCode(e.target.value)}
@@ -124,10 +183,12 @@ export default function Lock({ onUnlock }) {
           autoFocus={!faceId}
           onEnter={() => handleUnlock()}
           className="lock-pin"
+          shake={shake}
+          disabled={waitLeft > 0}
         />
       )}
-      {error && <p className="error-text" style={{ textAlign: 'center' }}>{error}</p>}
-      <button type="button" className="primary-button" onClick={() => handleUnlock()}>
+      {waitLeft > 0 ? waitText() : error && <p className="error-text" style={{ textAlign: 'center' }}>{error}</p>}
+      <button type="button" className="primary-button" onClick={() => handleUnlock()} disabled={waitLeft > 0}>
         {t('unlock')}
       </button>
       {faceId && (
@@ -207,6 +268,7 @@ function ForgotPin({ step, setStep, lang, t, onBack, onDone }) {
 
   async function clearDevice() {
     for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
+    clearWidgets()
     await saveDeviceDataNow()
     window.location.reload()
   }

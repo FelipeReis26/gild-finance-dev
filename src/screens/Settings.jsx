@@ -11,8 +11,11 @@ import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
 import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
 import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
-import PinField from '../components/PinField.jsx'
-import { isValidPin, isLegacyCode, pinLength, CODE_LENGTH, groupKey, safeSvgUrl } from '../pin.js'
+import PinField, { WRONG_MS } from '../components/PinField.jsx'
+import { isValidPin, isLegacyCode, pinLength, CODE_LENGTH, groupKey, safeSvgUrl, RELOCK_CHOICES } from '../pin.js'
+import { getRelock, setRelock } from '../lockPrefs.js'
+import { haptic } from '../haptics.js'
+import { widgetsAvailable, widgetFiguresHidden, setWidgetFiguresHidden } from '../widgets.js'
 import CodeField from '../components/CodeField.jsx'
 import { periodCsv } from '../exportCsv.js'
 import { accountForCard } from '../applePay.js'
@@ -1105,6 +1108,11 @@ function SecurityScreen({ onBack, t }) {
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [msg, setMsg] = useState('')
+  const [shakeCurrent, setShakeCurrent] = useState(0)
+  const [shakeConfirm, setShakeConfirm] = useState(0)
+  const [relock, setRelockState] = useState(getRelock)
+  const [hasWidgets, setHasWidgets] = useState(false)
+  const [widgetsHidden, setWidgetsHidden] = useState(widgetFiguresHidden)
   const { language } = useApp()
   // Face ID: iPhone app only, and only once there's a passcode to fall back on
   const [bio, setBio] = useState({ available: false, kind: 'none' })
@@ -1118,6 +1126,7 @@ function SecurityScreen({ onBack, t }) {
       setStoredLength(pinLength(code))
     })
     biometricStatus().then(setBio)
+    widgetsAvailable().then(setHasWidgets)
   }, [])
 
   const bioName = bio.kind === 'touchID' ? 'Touch ID' : bio.kind === 'opticID' ? 'Optic ID' : 'Face ID'
@@ -1140,6 +1149,9 @@ function SecurityScreen({ onBack, t }) {
       const stored = await getPasscode()
       if (current !== stored) {
         setMsg(t('incorrectPasscode'))
+        haptic.wrong()
+        setShakeCurrent((n) => n + 1)
+        setTimeout(() => setCurrent(''), WRONG_MS)
         return
       }
     }
@@ -1149,9 +1161,13 @@ function SecurityScreen({ onBack, t }) {
     }
     if (next !== confirm) {
       setMsg(t('passcodesDontMatch'))
+      haptic.wrong()
+      setShakeConfirm((n) => n + 1)
+      setTimeout(() => setConfirm(''), WRONG_MS)
       return
     }
     await setPasscode(next)
+    haptic.right()
     setHasCode(true)
     setLegacyCode(false)
     setStoredLength(next.length)
@@ -1165,6 +1181,9 @@ function SecurityScreen({ onBack, t }) {
     const stored = await getPasscode()
     if (current !== stored) {
       setMsg(t('incorrectPasscode'))
+      haptic.wrong()
+      setShakeCurrent((n) => n + 1)
+      setTimeout(() => setCurrent(''), WRONG_MS)
       return
     }
     await clearPasscode()
@@ -1206,6 +1225,27 @@ function SecurityScreen({ onBack, t }) {
         </div>
       )}
       <TwoStepCard t={t} />
+      {hasWidgets && (
+        <div className="card">
+          <div className="row between" style={{ gap: 12 }}>
+            <div>
+              <p className="row-title">{t('widgetHide')}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>{t('widgetHideNote')}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={widgetsHidden}
+              aria-label={t('widgetHide')}
+              className={`switch ${widgetsHidden ? 'is-on' : ''}`}
+              onClick={() => {
+                setWidgetFiguresHidden(!widgetsHidden)
+                setWidgetsHidden(!widgetsHidden)
+              }}
+            />
+          </div>
+        </div>
+      )}
       <form
         className="card"
         noValidate
@@ -1226,7 +1266,7 @@ function SecurityScreen({ onBack, t }) {
             {legacyCode ? (
               <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label={t('currentPasscode')} />
             ) : (
-              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} length={storedLength} className="has-gap" />
+              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} length={storedLength} className="has-gap" shake={shakeCurrent} />
             )}
           </>
         )}
@@ -1236,7 +1276,7 @@ function SecurityScreen({ onBack, t }) {
         <p className="pin-hint">{t('pinHint')}</p>
 
         <label className="field-label">{t('confirmPasscode')}</label>
-        <PinField value={confirm} onChange={setConfirm} label={t('confirmPasscode')} className="has-gap" onEnter={handleSet} />
+        <PinField value={confirm} onChange={setConfirm} label={t('confirmPasscode')} className="has-gap" onEnter={handleSet} shake={shakeConfirm} />
 
         {msg && (
           <p className={msg === t('passcodeSet') || msg === t('passcodeRemoved') ? 'ok-text' : 'error-text'} role="status">
@@ -1259,36 +1299,77 @@ function SecurityScreen({ onBack, t }) {
           </button>
         )}
       </form>
+      {hasCode && (
+        <div className="card">
+          <p className="row-title">{t('lockAgainTitle')}</p>
+          <p className="row-sub" style={{ marginTop: 3 }}>
+            {isNativeApp && bio.available && faceOn ? tf(language, 'lockAgainNoteBio', { name: bioName }) : t('lockAgainNote')}
+          </p>
+          <div className="segmented" role="radiogroup" aria-label={t('lockAgainTitle')} style={{ margin: '12px 0 0' }}>
+            {Object.keys(RELOCK_CHOICES).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={relock === key}
+                className={relock === key ? 'segment-active' : ''}
+                onClick={() => {
+                  setRelock(key)
+                  setRelockState(key)
+                }}
+              >
+                {t(key === 'always' ? 'lockAgainAlways' : key === '1m' ? 'lockAgain1m' : 'lockAgain5m')}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
 // Two step sign in: a code from an authenticator app when signing in to the
 // Gild account or resetting the PIN. Only shown while signed in to an account.
+// Setting it up asks you to save the key as well as scan the code: the key
+// sets the same codes up on a new phone, and Supabase can't show it again.
+// Once it's on there can be more than one authenticator (a phone and a
+// laptop, say), and a code from any of them works.
 function TwoStepCard({ t }) {
   const status = useCloudStatus()
+  const { language } = useApp()
   const signedIn = cloud.configured && !['signedOut', 'locked', 'off'].includes(status.state)
-  const [on, setOn] = useState(null) // null = checking
-  const [setup, setSetup] = useState(null) // { factorId, qr, secret } while turning on
+  const [list, setList] = useState(null) // null = checking; [] = off
+  const [setup, setSetup] = useState(null) // { factorId, qr, secret, another } while adding one
+  const [saved, setSaved] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [turningOff, setTurningOff] = useState(false)
+  const [removing, setRemoving] = useState(null) // { id, number }
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
 
+  const refresh = () => cloud.authenticators().then(setList)
+
   useEffect(() => {
     if (!signedIn) return
     let live = true
     cloud
-      .twoStepStatus()
-      .then((s) => live && setOn(s.on))
-      .catch(() => live && setOn(null))
+      .authenticators()
+      .then((l) => live && setList(l))
+      .catch(() => live && setList(null))
     return () => {
       live = false
     }
   }, [signedIn])
 
-  if (!signedIn || on === null) return null
+  if (!signedIn || list === null) return null
+  const on = list.length > 0
+  const name = (n) => tf(language, 'authenticatorN', { n })
+  const added = (iso) => {
+    const d = iso ? new Date(iso) : null
+    return d && !isNaN(d) ? tf(language, 'addedOn', { date: d.toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short', year: 'numeric' }) }) : ''
+  }
 
   const run = async (fn) => {
     if (busy) return
@@ -1304,42 +1385,82 @@ function TwoStepCard({ t }) {
     }
   }
 
-  const start = () =>
+  const startSetup = (another) =>
     run(async () => {
       setDone('')
-      if (on) return setTurningOff(true)
-      setSetup(await cloud.startTwoStep())
+      setSaved(false)
+      setCopied(false)
+      setSetup({ ...(await cloud.startTwoStep()), another })
     })
+  const toggle = () => {
+    setDone('')
+    if (on) {
+      setError('')
+      setTurningOff(true)
+    } else startSetup(false)
+  }
   const cancel = () => {
     if (setup) cloud.cancelTwoStep(setup.factorId)
     setSetup(null)
     setTurningOff(false)
+    setRemoving(null)
     setCode('')
     setError('')
   }
+  const copyKey = async () => {
+    const key = String(setup?.secret || '')
+    try {
+      await navigator.clipboard.writeText(key)
+    } catch {
+      // older web views: copy through a hidden field
+      const field = document.createElement('textarea')
+      field.value = key
+      field.setAttribute('readonly', '')
+      field.style.position = 'fixed'
+      field.style.opacity = '0'
+      document.body.appendChild(field)
+      field.select()
+      document.execCommand('copy')
+      field.remove()
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
   const confirm = (e) => {
     e?.preventDefault?.()
+    if (setup && !saved) return
     if (code.length < CODE_LENGTH) return setError(t('codeTooShort'))
     run(async () => {
       if (setup) {
         await cloud.finishTwoStep(setup.factorId, code)
-        setOn(true)
+        setDone(setup.another ? t('authAdded') : t('twoStepNowOn'))
         setSetup(null)
-        setDone(t('twoStepNowOn'))
+      } else if (removing) {
+        await cloud.removeAuthenticator(removing.id, code)
+        setDone(t('authRemoved'))
+        setRemoving(null)
       } else {
         await cloud.turnOffTwoStep(code)
-        setOn(false)
-        setTurningOff(false)
         setDone(t('twoStepNowOff'))
+        setTurningOff(false)
       }
       setCode('')
+      await refresh()
     })
   }
 
-  if (setup || turningOff)
+  if (setup || turningOff || removing) {
+    const title = setup
+      ? setup.another
+        ? t('addAuthenticator')
+        : t('twoStepSetupTitle')
+      : removing
+        ? tf(language, 'removeAuthTitle', { name: name(removing.number) })
+        : t('twoStepOffTitle')
+    const button = setup ? (setup.another ? t('addAuthenticator') : t('turnOn')) : removing ? t('removeAuth') : t('turnOff')
     return (
       <form className="card" onSubmit={confirm} noValidate>
-        <p className="pin-title">{setup ? t('twoStepSetupTitle') : t('twoStepOffTitle')}</p>
+        <p className="pin-title">{title}</p>
         {setup ? (
           <>
             <ol className="step-list">
@@ -1348,22 +1469,35 @@ function TwoStepCard({ t }) {
               <li>{t('twoStepStep3')}</li>
             </ol>
             <img className="twostep-qr" src={safeSvgUrl(setup.qr)} alt="" />
-            <p className="twostep-key">{groupKey(setup.secret)}</p>
+            <p className="pin-sub">{t('twoStepSaveKey')}</p>
+            <div className="key-box">
+              <span>{groupKey(setup.secret)}</span>
+              <button type="button" onClick={copyKey} aria-live="polite">
+                {copied ? t('copied') : t('copyKey')}
+              </button>
+            </div>
+            <label className="tick-row">
+              <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
+              <i className="box ti ti-check" aria-hidden="true"></i>
+              <span>{t('keySaved')}</span>
+            </label>
           </>
         ) : (
-          <p className="pin-sub">{t('twoStepOffSub')}</p>
+          <p className="pin-sub">{removing ? t('removeAuthSub') : t('twoStepOffSub')}</p>
         )}
+        <label className="field-label">{t('authCode')}</label>
         <CodeField value={code} onChange={(v) => { setCode(v); setError('') }} label={t('authCode')} autoFocus={!setup} onEnter={confirm} />
         <p className="pin-hint">{t('authCodeHint')}</p>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button type="submit" className="primary-button" style={{ margin: '0 0 8px' }} disabled={busy}>
-          {busy ? t('working') : setup ? t('turnOn') : t('turnOff')}
+        <button type="submit" className="primary-button" style={{ margin: '0 0 8px' }} disabled={busy || (setup && !saved)}>
+          {busy ? t('working') : button}
         </button>
         <button type="button" className="secondary-button" style={{ width: '100%', margin: 0 }} onClick={cancel} disabled={busy}>
           {t('cancel')}
         </button>
       </form>
     )
+  }
 
   return (
     <div className="card">
@@ -1378,10 +1512,39 @@ function TwoStepCard({ t }) {
           aria-checked={on}
           aria-label={t('twoStep')}
           className={`switch ${on ? 'is-on' : ''}`}
-          onClick={start}
+          onClick={toggle}
           disabled={busy}
         />
       </div>
+      {on && (
+        <>
+          <div style={{ marginTop: 12 }}>
+            {list.map((a) => (
+              <div className="device-row" key={a.id}>
+                <div>
+                  {name(a.number)}
+                  {added(a.addedAt) && <span>{added(a.addedAt)}</span>}
+                </div>
+                {list.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDone('')
+                      setError('')
+                      setRemoving(a)
+                    }}
+                  >
+                    {t('removeAuth')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <button type="button" className="add-row" onClick={() => startSetup(true)} disabled={busy}>
+            <i className="ti ti-plus" aria-hidden="true"></i> {t('addAuthenticator')}
+          </button>
+        </>
+      )}
       {(error || done) && (
         <p className={error ? 'error-text' : 'ok-text'} role="status" style={{ margin: '10px 0 0' }}>
           {error || done}

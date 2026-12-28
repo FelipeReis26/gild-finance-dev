@@ -55,3 +55,59 @@ export function safeSvgUrl(url) {
   if (!m || /^%3Csvg/i.test(m[1])) return s
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(m[1])
 }
+
+// The lock screen: after 5 wrong PINs, wait 5 minutes. Each further run of 5
+// waits longer, 15 minutes and then an hour. Unlocking (PIN, Face ID or
+// Forgot PIN) clears it all. Kept on this device only.
+// state: { count, strikes, until }
+export const LOCK_TRIES = 5
+export const LOCK_WAITS_MS = [5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000]
+
+export function lockWaitLeft(state, now = Date.now()) {
+  return state && state.until && state.until > now ? state.until - now : 0
+}
+
+export function afterWrongPin(state, now = Date.now()) {
+  const s = state || {}
+  if (lockWaitLeft(s, now)) return s
+  const strikes = s.strikes || 0
+  const count = (s.until && s.until <= now ? 0 : s.count || 0) + 1
+  if (count < LOCK_TRIES) return { count, strikes, until: 0 }
+  const wait = LOCK_WAITS_MS[Math.min(strikes, LOCK_WAITS_MS.length - 1)]
+  return { count: 0, strikes: strikes + 1, until: now + wait }
+}
+
+// "4:59", "59:59", "1:00:00"
+export function formatWait(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = String(total % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+
+// How long Gild can be away before it asks for Face ID or the PIN again.
+// "Every time" keeps 10 seconds of grace, so a quick look at a message
+// doesn't lock it.
+export const RELOCK_CHOICES = { always: 10 * 1000, '1m': 60 * 1000, '5m': 5 * 60 * 1000 }
+export const RELOCK_DEFAULT = 'always'
+
+export function relockAfterMs(choice) {
+  return RELOCK_CHOICES[choice] ?? RELOCK_CHOICES[RELOCK_DEFAULT]
+}
+
+// Authenticators for two step sign in, oldest first, as Settings lists them.
+export function listAuthenticators(factors) {
+  return (factors || [])
+    .filter((f) => f && f.factor_type === 'totp' && f.status === 'verified')
+    .slice()
+    .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+    .map((f, i) => ({ id: f.id, number: i + 1, addedAt: f.created_at || '' }))
+}
+
+// A name Supabase hasn't seen for this account yet (they must be different).
+export function nextFactorName(factors) {
+  const taken = new Set((factors || []).map((f) => f?.friendly_name))
+  if (!taken.has('Gild')) return 'Gild'
+  for (let n = 2; ; n++) if (!taken.has(`Gild ${n}`)) return `Gild ${n}`
+}

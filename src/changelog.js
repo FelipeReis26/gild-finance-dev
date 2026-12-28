@@ -1,6 +1,18 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.8.0',
+    summary: 'A safer lock, a backup for two step sign in, and widgets',
+    changes: [
+      'After 5 wrong PINs the lock screen waits 5 minutes before you can try again, then 15 minutes, then an hour. Face ID and Forgot PIN still work while it waits',
+      'Lock again in Security: every time you come back (with 10 seconds of grace), after 1 minute or after 5 minutes. Every time is the new default, and locking again keeps your place in the app',
+      'Setting up two step sign in asks you to copy and save the key too, so a new phone can get the same codes. You can add a second authenticator, and a code from any of them works',
+      'A wrong PIN turns the dots coral and shakes them, and on the iPhone each number gives a light tap',
+      'Cinzel and Hanken Grotesk now come with Gild, so they show with no signal and nothing loads from Google',
+      'Home Screen and Lock Screen widgets with what\'s left this pay period, with a switch to hide the figures while the phone is locked. They turn on once the iPhone app can be signed for them'
+    ]
+  },
+  {
     version: '2.7.0',
     summary: 'Forgot PIN, two step sign in and a new opening',
     changes: [

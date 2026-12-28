@@ -11,6 +11,8 @@ import { createVault, openVault, rewrapVault } from './crypto.js'
 import { createSync, SYNCED_KEYS } from './sync.js'
 import { createRemote } from './remote.js'
 import { loadKey, saveKey, clearKey } from './keystore.js'
+import { listAuthenticators, nextFactorName } from '../pin.js'
+import { clearWidgets } from '../widgets.js'
 
 const USER_KEY = 'ft_sync_user' // which account this device's data is linked to
 const NOTE_DELAY_MS = 400
@@ -166,10 +168,14 @@ async function openAccount(password) {
 }
 
 // --- two step sign in (an authenticator app code, Supabase TOTP) --------------------
-async function verifiedFactor(c) {
+async function verifiedFactors(c) {
   const { data, error } = await c.auth.mfa.listFactors()
   if (error) throw error
-  return (data?.totp || []).find((f) => f.status === 'verified') || null
+  return (data?.totp || []).filter((f) => f.status === 'verified')
+}
+
+async function verifiedFactor(c) {
+  return (await verifiedFactors(c))[0] || null
 }
 
 async function needsCode(c) {
@@ -177,11 +183,18 @@ async function needsCode(c) {
   return data?.nextLevel === 'aal2' && data?.currentLevel !== 'aal2'
 }
 
+// With more than one authenticator the code can come from any of them, so
+// each is tried in turn. Returns the one it matched.
 async function verifyCode(c, code, factor) {
-  const f = factor || (await verifiedFactor(c))
-  if (!f) return
-  const { error } = await c.auth.mfa.challengeAndVerify({ factorId: f.id, code: String(code || '') })
-  if (error) throw Object.assign(new Error('wrong code'), { code: 'wrong_code', cause: error })
+  const list = factor ? [factor] : await verifiedFactors(c)
+  if (!list.length) return null
+  let last = null
+  for (const f of list) {
+    const { error } = await c.auth.mfa.challengeAndVerify({ factorId: f.id, code: String(code || '') })
+    if (!error) return f
+    last = error
+  }
+  throw Object.assign(new Error('wrong code'), { code: 'wrong_code', cause: last })
 }
 
 // --- public API -----------------------------------------------------------------------
@@ -302,7 +315,8 @@ export const cloud = {
     // a setup that was started and never finished is cleared first
     const { data: list } = await c.auth.mfa.listFactors()
     for (const f of list?.all || []) if (f.factor_type === 'totp' && f.status !== 'verified') await c.auth.mfa.unenroll({ factorId: f.id })
-    const { data, error } = await c.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Gild', issuer: 'Gild' })
+    // each authenticator needs a name of its own; the person never sees it
+    const { data, error } = await c.auth.mfa.enroll({ factorType: 'totp', friendlyName: nextFactorName(list?.all), issuer: 'Gild' })
     if (error) throw error
     return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret }
   },
@@ -321,14 +335,34 @@ export const cloud = {
     }
   },
 
-  // Asks for a code first, so the switch alone can't turn it off.
+  // The authenticators, oldest first: [{ id, number, addedAt }]
+  async authenticators() {
+    const c = await getClient()
+    return listAuthenticators(await verifiedFactors(c))
+  },
+
+  // A code from any authenticator removes one. The last one goes with the
+  // switch (turnOffTwoStep), never here.
+  async removeAuthenticator(factorId, code) {
+    const c = await getClient()
+    const list = await verifiedFactors(c)
+    if (list.length < 2 || !list.some((f) => f.id === factorId)) throw new Error('not removable')
+    await verifyCode(c, code)
+    const { error } = await c.auth.mfa.unenroll({ factorId })
+    if (error) throw error
+  },
+
+  // Asks for a code first, so the switch alone can't turn it off. Every
+  // authenticator goes.
   async turnOffTwoStep(code) {
     const c = await getClient()
-    const f = await verifiedFactor(c)
-    if (!f) return
-    await verifyCode(c, code, f)
-    const { error } = await c.auth.mfa.unenroll({ factorId: f.id })
-    if (error) throw error
+    const list = await verifiedFactors(c)
+    if (!list.length) return
+    await verifyCode(c, code)
+    for (const f of list) {
+      const { error } = await c.auth.mfa.unenroll({ factorId: f.id })
+      if (error) throw error
+    }
   },
 
   // Forgot PIN. Null when this device isn't signed in to an account, so there's
@@ -392,7 +426,10 @@ export const cloud = {
     sync?.reset()
     dataKey = null
     localStorage.removeItem(USER_KEY)
-    if (clearLocal) for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
+    if (clearLocal) {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
+      clearWidgets()
+    }
     try {
       await client?.auth.signOut()
     } catch {

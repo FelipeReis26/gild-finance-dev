@@ -146,11 +146,98 @@ public class BiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+// MARK: - Haptics on the PIN
+//
+// A light tap for each number, a soft double for the right PIN, a short buzz
+// for a wrong one and a firm one when there have been too many. Nothing else
+// in the app buzzes.
+@objc(HapticsPlugin)
+public class HapticsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "HapticsPlugin"
+    public let jsName = "Haptics"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func play(_ call: CAPPluginCall) {
+        let kind = call.getString("kind") ?? "tap"
+        DispatchQueue.main.async {
+            switch kind {
+            case "right":
+                let soft = UIImpactFeedbackGenerator(style: .soft)
+                soft.prepare()
+                soft.impactOccurred(intensity: 0.8)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) { soft.impactOccurred(intensity: 0.8) }
+            case "wrong":
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            case "firm":
+                UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1.0)
+            default:
+                UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
+            }
+            call.resolve()
+        }
+    }
+}
+
+// MARK: - Widgets
+//
+// The dashboard's figures for the Home Screen and Lock Screen widgets (the
+// GildWidget extension). The app writes widget.json into the App Group the
+// two share and asks WidgetKit to redraw. Only totals go in: what's left, the
+// period's dates and the top three budgets.
+import WidgetKit
+
+@objc(WidgetsPlugin)
+public class WidgetsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "WidgetsPlugin"
+    public let jsName = "Widgets"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clear", returnType: CAPPluginReturnPromise)
+    ]
+    static let group = "group.com.felipe.financetracker"
+
+    private func fileURL() -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetsPlugin.group)?.appendingPathComponent("widget.json")
+    }
+
+    // { available }: false until the app is signed with the App Group, so
+    // Settings only offers the widget switch once there are widgets.
+    @objc func status(_ call: CAPPluginCall) {
+        call.resolve(["available": fileURL() != nil])
+    }
+
+    @objc func save(_ call: CAPPluginCall) {
+        guard let json = call.getString("json"), let data = json.data(using: .utf8), let url = fileURL() else {
+            call.reject("no app group")
+            return
+        }
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            WidgetCenter.shared.reloadAllTimelines()
+            call.resolve()
+        } catch {
+            call.reject(error.localizedDescription)
+        }
+    }
+
+    // Signing out or clearing Gild empties the widgets too.
+    @objc func clear(_ call: CAPPluginCall) {
+        if let url = fileURL() { try? FileManager.default.removeItem(at: url) }
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve()
+    }
+}
+
 // The app's web view controller, so the plugins above get registered.
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(PdfTextPlugin())
         bridge?.registerPluginInstance(BiometricPlugin())
+        bridge?.registerPluginInstance(HapticsPlugin())
+        bridge?.registerPluginInstance(WidgetsPlugin())
     }
 }
 

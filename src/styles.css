@@ -289,6 +289,16 @@ body {
 .primary-button:active {
   transform: scale(0.985);
 }
+.primary-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+.primary-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
 
 .secondary-button {
   flex: 1;
@@ -3244,6 +3254,7 @@ html.dk-locked {
 }
 
 /* Security and the lock screen: Face ID */
+.lock-layer { position: fixed; inset: 0; z-index: 1000; background: var(--bg); overflow-y: auto; }
 .switch {
   width: 50px;
   min-width: 50px;
@@ -3404,6 +3415,20 @@ html.dk-locked {
   line-height: 1.45;
 }
 .lock-pin { margin-bottom: 14px; }
+.pin-field.is-wrong { border-color: var(--danger-text); }
+.pin-field.is-wrong .pin-dot.on { background: var(--danger-text); border-color: var(--danger-text); }
+.pin-field.is-shaking { animation: pin-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes pin-shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-8px); }
+  40%, 60% { transform: translateX(8px); }
+}
+.pin-field.is-dim { cursor: default; }
+.pin-field.is-dim .pin-dot { opacity: 0.35; }
+.pin-field.is-dim input { cursor: default; }
+.lock-wait { text-align: center; font-size: 13px; color: var(--ink-2); margin: 0 0 14px; font-variant-numeric: tabular-nums; }
+.lock-wait b { color: var(--ink); font-weight: 700; }
 
 /* Forgot PIN and two step sign in */
 .code-field { position: relative; margin-bottom: 6px; }
@@ -3420,3 +3445,16 @@ html.dk-locked {
 .twostep-qr { width: 168px; height: 168px; margin: 4px auto 12px; border-radius: 10px; background: #fff; padding: 8px; display: block; }
 .twostep-key { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); text-align: center; letter-spacing: 0.14em; margin: 0 0 14px; word-break: break-all; user-select: all; -webkit-user-select: all; }
 .step-list { margin: 0 0 14px; padding-left: 18px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.key-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--rule-gold); border-radius: 12px; padding: 4px 4px 4px 14px; margin: 0 0 10px; min-width: 0; }
+.key-box span { font-size: 15px; font-weight: 600; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; color: var(--ink); word-break: break-all; user-select: all; -webkit-user-select: all; min-width: 0; }
+.key-box button { flex: none; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); background: none; border: 0; padding: 0 10px; min-height: 44px; cursor: pointer; }
+.tick-row { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--ink-2); margin: 0 0 14px; line-height: 1.45; cursor: pointer; min-height: 44px; }
+.tick-row input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tick-row .box { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 6px; border: 1.5px solid var(--ink-3); display: flex; align-items: center; justify-content: center; font-size: 14px; color: transparent; transition: background 0.15s ease, border-color 0.15s ease; }
+.tick-row input:checked + .box { background: var(--gold); border-color: var(--gold); color: var(--gold-text); }
+.tick-row input:focus-visible + .box { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tick-row .box { transition: none; } }
+.device-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--rule-soft); font-size: 14px; min-height: 44px; }
+.device-row span { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+.device-row button { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-soft); min-height: 44px; padding: 0 2px; cursor: pointer; }
+.add-row { display: flex; align-items: center; gap: 8px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; color: var(--gold); background: none; border: 1px dashed var(--rule-gold); border-radius: 12px; padding: 12px 14px; margin-top: 10px; min-height: 44px; cursor: pointer; }

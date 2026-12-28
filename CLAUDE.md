@@ -10,7 +10,7 @@ A private pay-period budget tracker. Data lives on the device, with optional end
 - Pushes go through the repo's deploy key: ssh alias `github-gild`, key `~/.ssh/gild_deploy`, push URL `git@github-gild:FelipeReis26/gild-finance-dev.git`. Never use the work `gh` login here, and never `gh auth login` / `switch`.
 - PRs use a fine-grained token from the Keychain, passed per command: `GH_TOKEN="$(security find-generic-password -a FelipeReis26 -s gild-github-pat -w)" gh pr create --repo FelipeReis26/gild-finance-dev ...`. Never print it.
 - Sync is Felipe's personal Supabase (project `gild`). Only the Project URL and the publishable key go in the app, in `src/cloud/config.js` so every build has them (env `VITE_SUPABASE_URL` / `VITE_SUPABASE_KEY` can override). Both are public by design. Never the secret or service role key.
-- Hosting is Felipe's personal Vercel. `netlify.toml` and `codemagic.yaml` are left over from earlier setups.
+- Hosting is Felipe's personal Vercel. `codemagic.yaml` is left over from an earlier setup. Netlify was switched off on 28 Dec 2026 and `netlify.toml` removed.
 
 ## Branches and the commit routine
 

@@ -11,6 +11,8 @@ import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
 import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
 import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
+import PinField from '../components/PinField.jsx'
+import { isValidPin, isLegacyCode } from '../pin.js'
 import { periodCsv } from '../exportCsv.js'
 import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
@@ -1095,6 +1097,8 @@ function RemindersScreen({ onBack, t }) {
 
 function SecurityScreen({ onBack, t }) {
   const [hasCode, setHasCode] = useState(null)
+  // a passcode set before PINs were numbers only can still be typed to change it
+  const [legacyCode, setLegacyCode] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -1106,7 +1110,10 @@ function SecurityScreen({ onBack, t }) {
   const [faceMsg, setFaceMsg] = useState('')
 
   useEffect(() => {
-    getPasscode().then((code) => setHasCode(!!code))
+    getPasscode().then((code) => {
+      setHasCode(!!code)
+      setLegacyCode(isLegacyCode(code))
+    })
     biometricStatus().then(setBio)
   }, [])
 
@@ -1133,7 +1140,7 @@ function SecurityScreen({ onBack, t }) {
         return
       }
     }
-    if (!next || next.length < 4) {
+    if (!isValidPin(next)) {
       setMsg(t('passcodeTooShort'))
       return
     }
@@ -1143,6 +1150,7 @@ function SecurityScreen({ onBack, t }) {
     }
     await setPasscode(next)
     setHasCode(true)
+    setLegacyCode(false)
     setCurrent('')
     setNext('')
     setConfirm('')
@@ -1201,27 +1209,29 @@ function SecurityScreen({ onBack, t }) {
           handleSet()
         }}
       >
-        <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
+        <p className="pin-title">{hasCode ? t('pinTitleChange') : t('pinTitleSet')}</p>
+        <p className="pin-sub">
           {t('passcodeNote')}
+          {isNativeApp && bio.available ? ` ${tf(language, 'pinNoteFaceId', { name: bioName })}` : ''}
         </p>
 
         {hasCode && (
           <>
             <label className="field-label">{t('currentPasscode')}</label>
-            <input
-              type="password"
-              inputMode="numeric"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-            />
+            {legacyCode ? (
+              <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} aria-label={t('currentPasscode')} />
+            ) : (
+              <PinField value={current} onChange={setCurrent} label={t('currentPasscode')} max={12} className="has-gap" />
+            )}
           </>
         )}
 
         <label className="field-label">{t('newPasscode')}</label>
-        <input type="password" inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value)} />
+        <PinField value={next} onChange={setNext} label={t('newPasscode')} />
+        <p className="pin-hint">{t('pinHint')}</p>
 
         <label className="field-label">{t('confirmPasscode')}</label>
-        <input type="password" inputMode="numeric" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <PinField value={confirm} onChange={setConfirm} label={t('confirmPasscode')} className="has-gap" onEnter={handleSet} />
 
         {msg && (
           <p className={msg === t('passcodeSet') || msg === t('passcodeRemoved') ? 'ok-text' : 'error-text'} role="status">

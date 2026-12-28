@@ -1,6 +1,16 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.6.1',
+    summary: 'A clearer PIN',
+    changes: [
+      'The passcode is now called a PIN, and it\'s numbers only, 4 to 8 of them. Letters and anything else typed or pasted are dropped',
+      'Each PIN field is a row of dots that fill in gold as you type, four to start and one more for each number past four, with "4 to 8 numbers" under New PIN',
+      'The lock screen uses the same dots under "Enter your PIN" and opens as soon as the right PIN is typed. Face ID still comes up first when it\'s on',
+      'A passcode set before with letters in it still works, and can be changed to a PIN from Security'
+    ]
+  },
+  {
     version: '2.6.0',
     summary: 'Other currencies, splits, shop rules and Face ID',
     changes: [

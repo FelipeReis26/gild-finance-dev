@@ -3336,3 +3336,71 @@ html.dk-locked {
   color: var(--ink);
   font-weight: 700;
 }
+
+/* PIN: a row of dots over an invisible number field */
+.pin-field {
+  position: relative;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--rule-soft);
+  border-radius: 14px;
+  background: var(--plate-2);
+  margin-bottom: 6px;
+  cursor: text;
+}
+.pin-field.is-focus {
+  border-color: var(--rule-gold);
+}
+.pin-field input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  opacity: 0;
+  cursor: text;
+}
+.pin-dots {
+  display: flex;
+  gap: 14px;
+  pointer-events: none;
+}
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.pin-dot.on {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-dot { transition: none; }
+}
+.pin-field.has-gap {
+  margin-bottom: 20px;
+}
+.pin-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin: 0 2px 14px;
+}
+.pin-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 4px;
+}
+.pin-sub {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+.lock-pin { margin-bottom: 14px; }

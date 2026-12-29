@@ -1,3 +1,4 @@
+import SaveBar from '../components/SaveBar.jsx'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { getPeriodReview, periodLabel } from '../db.js'
@@ -6,7 +7,7 @@ import { formatMoney, localeFor, tf } from '../i18n.js'
 // A look back at the pay period that just ended: what came in and went out,
 // what was kept, each budget, the bills never ticked and the biggest spends.
 // Its button goes straight on to planning the new period.
-export default function PaydayReview({ periodKey, onPlan }) {
+export default function PaydayReview({ periodKey, onPlan, onCancel }) {
   const { payDay, currency, language, categories, transactions, t } = useApp()
   const money = (v, decimals = 0) => formatMoney(language, currency, v, { decimals })
   const [review, setReview] = useState(null)
@@ -111,10 +112,14 @@ export default function PaydayReview({ periodKey, onPlan }) {
 
       {!r.hasData && <p className="muted">{t('reviewEmpty')}</p>}
 
-      {onPlan && (
-        <button type="button" className="primary-button" onClick={onPlan}>
-          {t('reviewPlanIt')}
-        </button>
+      {onCancel ? (
+        <SaveBar onCancel={onCancel} onSave={onPlan} saveLabel={t('reviewPlanIt')} />
+      ) : (
+        onPlan && (
+          <button type="button" className="primary-button" onClick={onPlan}>
+            {t('reviewPlanIt')}
+          </button>
+        )
       )}
     </div>
   )

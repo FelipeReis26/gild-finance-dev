@@ -112,7 +112,9 @@ export default function ApplePayCard() {
               ) : (
                 <span className={`import-chip is-pick ${c ? 'gold' : ''}`}>
                   <i className={`ti ${c ? c.icon : 'ti-tag'}`} aria-hidden="true"></i>
-                  {c ? (learned ? tf(language, 'importLikeLastTime', { name: c.name }) : c.name) : t('importChooseCategory')}
+                  <span className="chip-label">
+                    {c ? (learned ? tf(language, 'importLikeLastTime', { name: c.name }) : c.name) : t('importChooseCategory')}
+                  </span>
                   <i className="ti ti-chevron-down" aria-hidden="true"></i>
                   <select
                     value={r.categoryId || ''}
@@ -140,7 +142,7 @@ export default function ApplePayCard() {
             </div>
             <button
               type="button"
-              className="applepay-x"
+              className="mini-button applepay-x"
               onClick={() => dismissApplePay([r.pending.id])}
               aria-label={`${t('applePayDismiss')}: ${r.note}`}
             >

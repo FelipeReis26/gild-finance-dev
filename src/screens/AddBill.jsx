@@ -1,8 +1,10 @@
+import SaveBar from '../components/SaveBar.jsx'
 import { useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatMoney, parseAmount } from '../i18n.js'
+import { useErrorInView } from '../useErrorInView.js'
 
-export default function AddBill({ prefill, editingId, onDone }) {
+export default function AddBill({ prefill, editingId, onDone, onCancel }) {
   const { categories, currency, language, addBill, updateBill, transactions, editTransaction, selectedMonth, periodLabel, t } =
     useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
@@ -20,6 +22,7 @@ export default function AddBill({ prefill, editingId, onDone }) {
     : null
   const [paidNow, setPaidNow] = useState(paymentTx ? Math.abs(paymentTx.amount).toFixed(2) : '')
   const [error, setError] = useState('')
+  const errorRef = useErrorInView(error)
   const clear = () => setError('')
   const current = categories.find((c) => c.id === categoryId)
   const pickableCategories =
@@ -41,7 +44,7 @@ export default function AddBill({ prefill, editingId, onDone }) {
     const value = parseAmount(amount, language)
     const day = parseInt(dueDay, 10)
     if (!name.trim()) {
-      setError(t('billName'))
+      setError(t('enterAName'))
       return
     }
     if (!(value > 0)) {
@@ -49,7 +52,7 @@ export default function AddBill({ prefill, editingId, onDone }) {
       return
     }
     if (!day || day < 1 || day > 31) {
-      setError(t('dueDayOfMonth'))
+      setError(t('enterDueDay'))
       return
     }
     // No category is picked for you: a quick save used to file every new
@@ -177,10 +180,14 @@ export default function AddBill({ prefill, editingId, onDone }) {
               type="button"
               key={c.id}
               className={categoryId === c.id ? 'category-chip category-chip-active' : 'category-chip'}
-              style={categoryId === c.id ? { '--chip-accent': c.accent, '--chip-tint': c.tint } : undefined}
-              onClick={() => setCategoryId(c.id)}
+              aria-pressed={categoryId === c.id}
+              onClick={() => {
+                setCategoryId(c.id)
+                setError('')
+              }}
             >
               <i className={`ti ${c.icon}`} style={{ color: c.accent }} aria-hidden="true"></i> {c.name}
+              {categoryId === c.id && <i className="ti ti-check chip-tick" aria-hidden="true"></i>}
             </button>
           ))}
         </div>
@@ -191,14 +198,18 @@ export default function AddBill({ prefill, editingId, onDone }) {
       </p>
 
       {error && (
-        <p className="error-text" role="alert" style={{ margin: '0 4px' }}>
+        <p ref={errorRef} className="error-text" role="alert" style={{ margin: '0 4px' }}>
           {error}
         </p>
       )}
 
-      <button type="submit" className="primary-button">
-        {editingId ? t('saveChanges') : t('saveBill')}
-      </button>
+      {onCancel ? (
+        <SaveBar onCancel={onCancel} submit />
+      ) : (
+        <button type="submit" className="primary-button">
+          {editingId ? t('saveChanges') : t('saveBill')}
+        </button>
+      )}
     </form>
   )
 }

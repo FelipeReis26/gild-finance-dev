@@ -476,9 +476,14 @@ input[type='date'] {
 }
 
 .category-chip-active {
-  border: 1px solid var(--chip-accent, var(--gold));
-  background: var(--chip-tint, var(--glass-strong));
-  color: var(--chip-accent, var(--gold-light));
+  border: 1px solid var(--gold);
+  background: rgba(201, 169, 106, 0.14);
+  color: var(--ink);
+}
+.category-chip .chip-tick {
+  color: var(--gold);
+  font-size: 14px;
+  margin-left: 2px;
 }
 
 .chip-row {
@@ -627,7 +632,8 @@ input[type='date'] {
 
 .close-overlay {
   position: fixed;
-  bottom: 16px;
+  /* above the home indicator, like the toasts */
+  bottom: calc(16px + env(safe-area-inset-bottom));
   /* the same 20px edges as the content above it */
   left: 20px;
   right: 20px;
@@ -801,7 +807,7 @@ input[type='date'] {
 
 /* Engraved caps: the dial-print grammar (POWER RESERVE, SWISS MADE) */
 .engraved {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.24em;
   text-transform: uppercase;
@@ -1065,6 +1071,9 @@ input[type='date'] {
   position: fixed;
   top: 0;
   bottom: 0;
+  /* a phone on its side is shorter than the menu */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   left: max(0px, calc(50% - 240px));
   width: 284px;
   background: var(--plate);
@@ -1555,6 +1564,7 @@ input[type='date'] {
 }
 
 .plan-link {
+  position: relative;
   margin-top: 6px;
   padding: 0;
   border: none;
@@ -1568,15 +1578,15 @@ input[type='date'] {
 }
 
 .plan-footer {
-  /* runs to the bottom edge, under the overlay's Cancel button (48px high,
-     16px up, z-index 2), so nothing scrolls into view between the two */
+  /* runs to the bottom edge and holds Cancel and Save, so nothing
+     scrolls into view under it */
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   max-width: 480px;
   margin: 0 auto;
-  padding: 18px 16px calc(72px + env(safe-area-inset-bottom));
+  padding: 18px 20px calc(8px + env(safe-area-inset-bottom));
   background: linear-gradient(transparent, var(--bg) 14%);
   z-index: 1;
 }
@@ -1913,10 +1923,12 @@ input[type='date'] {
 }
 
 .applepay-x {
-  border: none;
-  background: none;
-  color: var(--ink-3);
-  padding: 6px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  padding: 0;
   font-size: 16px;
   cursor: pointer;
 }
@@ -1964,6 +1976,18 @@ input[type='date'] {
 
 .applepay-row .import-chip {
   white-space: nowrap;
+  max-width: 100%;
+}
+.applepay-row > div:first-child {
+  overflow: hidden;
+}
+.applepay-row .import-chip .chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.applepay-row .import-chip .ti {
+  flex: none;
 }
 
 .applepay-right {
@@ -2037,11 +2061,15 @@ input[type='date'] {
 .is-desktop .app-main[data-tab='scan'] > * {
   max-width: 760px;
 }
-.is-desktop .app-main > .dk-layer {
+.is-desktop .app-main .dk-layer {
   max-width: none;
   /* the sidebar stays on top, so dialogs centre on the page beside it
-     (a wide one would otherwise slide under it on a smaller window) */
+     (a wide one would otherwise slide under it on a smaller window). Any
+     depth: Balances' Add account dialog sits inside its screen. */
   left: 248px;
+}
+.dk-dialog:focus {
+  outline: none;
 }
 .is-desktop .screen {
   gap: 20px;
@@ -2661,13 +2689,26 @@ html.dk-locked {
   .dk-dialog { animation: none; }
 }
 .dk-dialog-close {
-  position: absolute;
-  top: 16px;
-  right: 16px;
+  /* Pinned with the title row: a zero-height strip whose buttons hang
+     down into the header, 16px from the top and right edges. */
+  position: sticky;
+  top: -6px;
+  height: 0;
+  margin: -6px -8px 6px 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  z-index: 3;
+}
+.dk-tools {
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dk-dialog > .screen > :first-child {
+    transition: none;
+  }
 }
 .dk-hint {
   font-size: 12px;
@@ -2692,9 +2733,24 @@ html.dk-locked {
 .dk-dialog > .screen {
   gap: 14px;
 }
+.dk-dialog > .screen > :first-child {
+  /* the sticky offset counts from inside the dialog's 22px padding */
+  position: sticky;
+  top: -22px;
+  z-index: 2;
+  /* !important: some titles carry an inline margin: 0 */
+  margin: -22px -24px 0 !important;
+  padding: 22px 150px 12px 24px;
+  background: var(--plate);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
 .dk-dialog > .screen > .row.between:first-child {
   min-height: 36px;
-  padding-right: 150px;
+  box-sizing: content-box;
+}
+.dk-dialog.is-scrolled > .screen > :first-child {
+  border-bottom-color: var(--rule-soft);
 }
 .dk-dialog .card {
   background: none;
@@ -3547,10 +3603,11 @@ html.dk-locked {
   padding-top: 6px;
 }
 .spent-head b {
-  font-family: var(--display);
+  font-family: var(--ui);
   font-size: 28px;
-  color: var(--gold);
-  font-weight: 600;
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .spent-head span {
@@ -3638,4 +3695,301 @@ html.dk-locked {
 .mini-button.is-gold:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* Bigger places to tap on small controls, with nothing drawn: an empty
+   44px box centred on the control takes the touch. The switch's knob is
+   its ::after, so this uses ::before. */
+.plan-link::before,
+.switch::before,
+.hit-44::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+.hit-44 {
+  position: relative;
+}
+
+/* ---- 29 Dec 2026 audit round ---- */
+
+/* One pressed look for everything you can tap: the plate lifts a shade and
+   shrinks a touch for about 80ms. Nothing glows. */
+.chip, .category-chip, .mini-button, .secondary-button, .segmented button,
+.drawer-item, .subdial, button.list-row, label.list-row, .import-chip {
+  transition: transform 80ms ease-out, background-color 80ms ease-out;
+}
+.chip:active, .category-chip:active, .mini-button:active:not(:disabled),
+.secondary-button:active:not(:disabled), .segmented button:active,
+.drawer-item:active, .subdial:active, button.list-row:active, label.list-row:active,
+.import-chip:active {
+  background-color: var(--plate-hover);
+  transform: scale(0.98);
+}
+.chip-active:active, .category-chip-active:active, .segmented button.segment-active:active {
+  background-color: rgba(201, 169, 106, 0.2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip:active, .category-chip:active, .mini-button:active, .secondary-button:active,
+  .segmented button:active, .drawer-item:active, .subdial:active, button.list-row:active,
+  label.list-row:active, .import-chip:active, .primary-button:active {
+    transform: none;
+  }
+}
+
+/* Activity rows on the phone: the whole row opens the transaction. */
+button.tx-row {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Goal cards: the label is just the account name on one line. */
+.goal-head > .pill-ok,
+.goal-head > .pill-warn {
+  flex: none;
+}
+.goal-head .engraved.one-line {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Balances cards: the actions sit in an even grid, Delete as a quiet text button. */
+.bal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bal-grid .mini-button {
+  width: 100%;
+  padding: 0 8px;
+}
+.bal-grid .bal-del {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.bal-grid .bal-del i {
+  font-size: 15px;
+}
+
+/* A Cancel and a Save side by side: Cancel takes one part, Save two. */
+.btn-pair {
+  display: flex;
+  gap: 10px;
+}
+.btn-pair .secondary-button {
+  flex: 1;
+  height: 54px;
+  min-height: 54px;
+}
+.btn-pair .primary-button {
+  flex: 2;
+  width: auto;
+}
+
+/* Settings: a label with a Saved tick that shows for two seconds. */
+.lbl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.lbl-row .field-label {
+  margin: 0;
+}
+.saved-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--credit);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.saved-tick.is-on {
+  opacity: 1;
+}
+.saved-tick i {
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .saved-tick {
+    transition: none;
+  }
+}
+
+/* Phone period row: arrow, dates, arrow, with Back to today when away. */
+.pnav {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: start;
+  gap: 8px;
+}
+.pnav-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+}
+.pnav .period-label {
+  text-align: center;
+}
+.back-today {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  padding: 6px 8px 2px;
+  min-height: 30px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(237, 235, 228, 0.3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.back-today i {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* Phone top bar: the screen's name where the wordmark sits on the Dashboard. */
+.bar-title {
+  font-family: var(--ui);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Phone forms: Cancel and Save pinned together above the home bar. */
+.save-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 480px;
+  margin: 0 auto;
+  z-index: 3;
+  display: flex;
+  gap: 10px;
+  padding: 12px 20px calc(8px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--rule-soft);
+}
+.save-bar .secondary-button {
+  flex: 1;
+  height: 54px;
+  min-height: 54px;
+}
+.save-bar .primary-button {
+  flex: 2;
+  width: auto;
+}
+
+/* Phone: the round Add transaction button, just above the home bar. */
+.fab {
+  position: fixed;
+  right: max(20px, calc(50% - 220px));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--gold);
+  color: var(--gold-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 80ms ease-out;
+}
+.fab:active {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fab:active {
+    transform: none;
+  }
+}
+/* the end of the page gets room so nothing stays stuck under it */
+.app-shell:not(.is-desktop) .app-main[data-tab='dashboard'],
+.app-shell:not(.is-desktop) .app-main[data-tab='transactions'] {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+/* toasts sit above the round button rather than over it */
+.app-shell:has(> .fab) .toast-bar {
+  bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+}
+
+/* Dashboard accounts list: a row that opens to show its sum. */
+button.free-acct {
+  width: 100%;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  font-family: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  align-items: center;
+}
+button.free-acct:first-child {
+  border-top: 0;
+}
+.free-acct .chev {
+  color: var(--ink-3);
+  font-size: 14px;
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+.acct-maths {
+  padding: 0 0 10px;
+  margin-top: -2px;
+}
+.acct-maths p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.acct-maths p.sum {
+  color: var(--ink-2);
 }

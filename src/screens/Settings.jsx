@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { isNativeApp, saveBackupFile } from '../deviceStore.js'
 import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, cleanImportRows, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
@@ -22,6 +22,7 @@ import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
 import { useCloudStatus } from '../cloud/useCloud.js'
 import CloudSignIn, { friendlyError } from './CloudSignIn.jsx'
+import { useSavedTick, LabelRow } from '../components/SavedTick.jsx'
 
 function BackButton({ onBack, label }) {
   return (
@@ -36,6 +37,8 @@ function BackButton({ onBack, label }) {
   )
 }
 
+const phoneOnly = isNativeApp || import.meta.env.DEV
+
 function MenuScreen({ onOpen, t }) {
   const items = [
     { key: 'cloud', label: t('accountAndSync'), icon: 'ti-cloud' },
@@ -46,8 +49,12 @@ function MenuScreen({ onOpen, t }) {
     { key: 'categories', label: t('categoriesSettings'), icon: 'ti-tag' },
     { key: 'rules', label: t('shopRules'), icon: 'ti-building-store' },
     { key: 'reminders', label: t('reminders'), icon: 'ti-bell' },
-    { key: 'applepay', label: 'Apple Pay', icon: 'ti-brand-apple' },
-    { key: 'tripsy', label: 'Itinerate', icon: 'ti-plane' },
+    // Both only work in the iPhone app: Apple Pay comes in through iOS, and
+    // Itinerate only answers the app (and the dev server, for testing).
+    ...(phoneOnly ? [
+      { key: 'applepay', label: 'Apple Pay', icon: 'ti-brand-apple' },
+      { key: 'tripsy', label: 'Itinerate', icon: 'ti-plane' }
+    ] : []),
     { key: 'security', label: t('security'), icon: 'ti-lock' },
     { key: 'data', label: t('dataAndBackup'), icon: 'ti-database' },
     { key: 'about', label: t('about'), icon: 'ti-info-circle' }
@@ -124,7 +131,16 @@ function CloudScreen({ onBack, t }) {
       ) : !signedIn ? (
         <>
           <p className="muted" style={{ margin: '0 4px', fontSize: 13 }}>{t('accountAndSyncSub')}</p>
-          <CloudSignIn inline onDone={(r) => r?.skipped && cloud.signOut()} />
+          {/* "Not now" at the upload step signs back out, so say so */}
+          {msg && <p className="row-sub" role="status" style={{ margin: '0 4px', color: 'var(--ink-2)' }}>{msg}</p>}
+          <CloudSignIn
+            inline
+            onDone={async (r) => {
+              if (!r?.skipped) return setMsg('')
+              await cloud.signOut()
+              setMsg(t('notNowSignedOut'))
+            }}
+          />
         </>
       ) : (
         <>
@@ -156,7 +172,19 @@ function CloudScreen({ onBack, t }) {
               <label className="field-label" htmlFor="cloud-new-pw">{t('newPassword')}</label>
               <input id="cloud-new-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
               <p className="row-sub" style={{ margin: '-6px 0 12px' }}>{t('passwordHint')}</p>
-              <button type="submit" className="primary-button" disabled={busy}>{t('saveNewPassword')}</button>
+              <div className="btn-pair">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setPw('')
+                    setChanging(false)
+                  }}
+                >
+                  {t('cancel')}
+                </button>
+                <button type="submit" className="primary-button" disabled={busy}>{t('saveNewPassword')}</button>
+              </div>
             </form>
           ) : (
             <button type="button" className="secondary-button cloud-full" onClick={() => setChanging(true)}>{t('changePassword')}</button>
@@ -167,8 +195,18 @@ function CloudScreen({ onBack, t }) {
             style={{ color: 'var(--danger-text)' }}
             disabled={busy}
             onClick={run(async () => {
-              await cloud.signOut({ clearLocal: !isNativeApp })
-              if (!isNativeApp) window.location.reload()
+              // The website clears its copy on sign out, so it asks first,
+              // and again if the last changes couldn't reach the server.
+              if (isNativeApp) return cloud.signOut()
+              if (!window.confirm(t('signOutConfirm'))) return
+              try {
+                await cloud.signOut({ clearLocal: true, keepUnsynced: true })
+              } catch (err) {
+                if (err?.code !== 'unsynced') throw err
+                if (!window.confirm(t('signOutUnsynced'))) return
+                await cloud.signOut({ clearLocal: true })
+              }
+              window.location.reload()
             })}
           >
             {t('signOut')}
@@ -213,6 +251,7 @@ function PayDayScreen({ onBack, t }) {
   const [mode, setMode] = useState(rule.type)
   const [value, setValue] = useState(String(rule.day ?? 25))
   const [weekday, setWeekday] = useState(rule.weekday ?? 5)
+  const [savedTick, flashSaved] = useSavedTick()
 
   // Localized weekday names straight from Intl — 2024-01-01 was a Monday.
   const weekdays = [1, 2, 3, 4, 5, 6, 0].map((dow) => ({
@@ -226,7 +265,13 @@ function PayDayScreen({ onBack, t }) {
   async function handleSave() {
     if (mode === 'lastWeekday') await changePayDay({ type: 'lastWeekday', weekday: Number(weekday) })
     else if (mode === 'lastWorkingDay') await changePayDay({ type: 'lastWorkingDay' })
-    else await changePayDay({ type: 'day', day: value })
+    else {
+      // the field shows the day that was actually saved (45 becomes 31)
+      const saved = normalizePayRule({ type: 'day', day: value })
+      setValue(String(saved.day))
+      await changePayDay(saved)
+    }
+    flashSaved()
   }
 
   return (
@@ -237,16 +282,17 @@ function PayDayScreen({ onBack, t }) {
         <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
           {t('payDayNote')}
         </p>
-        <label className="field-label">{t('type')}</label>
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
+        <LabelRow label={t('type')} htmlFor="payday-type" saved={savedTick && mode === 'lastWorkingDay'} savedText={t('saved')} />
+        <select id="payday-type" value={mode} onChange={(e) => setMode(e.target.value)}>
           <option value="day">{t('payDayModeDay')}</option>
           <option value="lastWeekday">{t('payDayModeLastWeekday')}</option>
           <option value="lastWorkingDay">{t('payDayModeLastWorking')}</option>
         </select>
         {mode === 'day' && (
           <>
-            <label className="field-label">{t('payDayField')}</label>
+            <LabelRow label={t('payDayField')} htmlFor="payday-day" saved={!!savedTick} savedText={t('saved')} />
             <input
+              id="payday-day"
               type="number"
               inputMode="numeric"
               min="1"
@@ -258,8 +304,8 @@ function PayDayScreen({ onBack, t }) {
         )}
         {mode === 'lastWeekday' && (
           <>
-            <label className="field-label">{t('weekday')}</label>
-            <select value={weekday} onChange={(e) => setWeekday(e.target.value)}>
+            <LabelRow label={t('weekday')} htmlFor="payday-weekday" saved={!!savedTick} savedText={t('saved')} />
+            <select id="payday-weekday" value={weekday} onChange={(e) => setWeekday(e.target.value)}>
               {weekdays.map((w) => (
                 <option key={w.dow} value={w.dow}>
                   {w.label}
@@ -294,21 +340,29 @@ function AccountCard({ account, t }) {
   const rb = accountBalance(account, transactions, accounts)
   const real = parseAmount(reconcile, language)
   const diff = rb && !isNaN(real) ? real - rb.balance : null
+  const [savedField, flashSaved] = useSavedTick()
 
-  const saveAnchor = (enabled) =>
-    updateAccount(account.id, {
+  const saveAnchor = async (enabled, tick) => {
+    await updateAccount(account.id, {
       anchor: { enabled, openingValue: parseAmount(opening, language) || 0, openingDate }
     })
+    if (tick) flashSaved(tick)
+  }
 
   return (
     <div className="card">
+      <LabelRow label={t('newAccountName')} htmlFor={`acct-name-${account.id}`} saved={savedField === 'name'} savedText={t('saved')} />
       <div className="row between" style={{ marginBottom: 10 }}>
         <input
+          id={`acct-name-${account.id}`}
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name !== account.name && updateAccount(account.id, { name: name.trim() })}
-          aria-label={t('newAccountName')}
+          onBlur={async () => {
+            if (!name.trim() || name.trim() === account.name) return
+            await updateAccount(account.id, { name: name.trim() })
+            flashSaved('name')
+          }}
           style={{ marginBottom: 0, fontWeight: 600 }}
         />
         {accounts.length > 1 && !account.primary && (
@@ -337,11 +391,11 @@ function AccountCard({ account, t }) {
         {t('trackBalance')}
       </label>
 
-      <label className="field-label">{t('cashOpeningValue')}</label>
-      <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={opening} onChange={(e) => setOpening(e.target.value)} />
+      <LabelRow label={t('cashOpeningValue')} htmlFor={`acct-open-${account.id}`} saved={savedField === 'opening'} savedText={t('saved')} />
+      <input id={`acct-open-${account.id}`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={opening} onChange={(e) => setOpening(e.target.value)} />
       <label className="field-label">{t('cashOpeningDate')}</label>
       <input type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
-      <button type="button" className="primary-button" onClick={() => saveAnchor(anchor?.enabled ?? true)}>
+      <button type="button" className="primary-button" onClick={() => saveAnchor(anchor?.enabled ?? true, 'opening')}>
         {t('save')}
       </button>
 
@@ -551,7 +605,7 @@ function ShopRulesScreen({ onBack, t }) {
             ))}
           </select>
         </div>
-        {msg && <p className="error-text" style={{ margin: '10px 0 0' }}>{msg}</p>}
+        {msg && <p className="error-text" role="alert" style={{ margin: '10px 0 0' }}>{msg}</p>}
         <button type="submit" className="mini-button is-gold" style={{ marginTop: 10 }}>
           {t('addRule')}
         </button>
@@ -573,6 +627,7 @@ function CategoriesScreen({ onBack, t }) {
   // all stay. Before this the only way was delete and re-add, which split
   // the history in two.
   const [editing, setEditing] = useState(null) // { id, name, icon, error }
+  const [savedCat, flashSaved] = useSavedTick()
 
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
   const incomeCategories = categories.filter((c) => c.kind === 'income' && !c.archived)
@@ -580,7 +635,7 @@ function CategoriesScreen({ onBack, t }) {
 
   async function handleAddCategory() {
     if (!newName.trim()) {
-      setError(t('newCategoryName'))
+      setError(t('enterAName'))
       return
     }
     await addCategory({ name: newName.trim(), icon: newIcon, kind: newKind })
@@ -588,9 +643,18 @@ function CategoriesScreen({ onBack, t }) {
     setError('')
   }
 
-  async function handleBudgetChange(cat, value) {
+  async function handleBudgetChange(cat, input) {
+    const value = input.value.trim()
     const num = value === '' ? null : parseAmount(value, language)
-    await editCategory(cat.id, { monthlyBudget: isNaN(num) ? null : num })
+    // A typo ("3OO") used to clear the budget. Now it's ignored and the
+    // field goes back to the budget that's still saved.
+    if (num !== null && (isNaN(num) || num < 0)) {
+      input.value = cat.monthlyBudget ?? ''
+      return
+    }
+    if (num === (cat.monthlyBudget ?? null)) return
+    await editCategory(cat.id, { monthlyBudget: num })
+    flashSaved(cat.id)
   }
 
   async function handleRemove(cat) {
@@ -636,7 +700,7 @@ function CategoriesScreen({ onBack, t }) {
               } else if (e.key === 'Escape') setEditing(null)
             }}
           />
-          {editing.error && <p className="error-text">{t('newCategoryName')}</p>}
+          {editing.error && <p className="error-text" role="alert">{t('enterAName')}</p>}
           <p className="field-label">{t('icon')}</p>
           <div className="icon-grid category-grid">
             {iconOptions.map((icon) => (
@@ -685,13 +749,15 @@ function CategoriesScreen({ onBack, t }) {
           </div>
           {showBudget && (
             <>
+              <LabelRow label={t('limitEachPeriod')} htmlFor={`limit-${c.id}`} saved={savedCat === c.id} savedText={t('saved')} />
               <input
+                id={`limit-${c.id}`}
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
                 placeholder={t('noMonthlyLimit')}
                 defaultValue={c.monthlyBudget ?? ''}
-                onBlur={(e) => handleBudgetChange(c, e.target.value)}
+                onBlur={(e) => handleBudgetChange(c, e.target)}
                 style={{ marginBottom: c.monthlyBudget != null ? 6 : 0 }}
               />
               {c.monthlyBudget != null && (
@@ -797,7 +863,7 @@ function CategoriesScreen({ onBack, t }) {
 
       <div className="card">
         <p className="field-label">{t('newCategoryName')}</p>
-        <input type="text" placeholder="e.g. Pets" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <input type="text" placeholder={t('categoryExample')} value={newName} onChange={(e) => setNewName(e.target.value)} />
 
         <p className="field-label">{t('type')}</p>
         <div className="segmented">
@@ -1192,13 +1258,20 @@ function RemindersScreen({ onBack, t }) {
       {permission === 'unsupported' && <p className="muted" style={{ fontSize: 12, margin: 0 }}>{t('remBrowserOnly')}</p>}
       <div className="stack">
         {rows.map(([key, title, sub]) => (
-          <label key={key} className="list-row reminder-row">
-            <input type="checkbox" checked={!!settings[key]} onChange={(e) => update({ [key]: e.target.checked })} />
+          <div key={key} className="list-row reminder-row" style={{ alignItems: 'center' }}>
             <span style={{ flex: 1 }}>
               <span className="row-title" style={{ display: 'block' }}>{title}</span>
               <span className="row-sub" style={{ display: 'block', marginTop: 2 }}>{sub}</span>
             </span>
-          </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!settings[key]}
+              aria-label={title}
+              className={`switch ${settings[key] ? 'is-on' : ''}`}
+              onClick={() => update({ [key]: !settings[key] })}
+            />
+          </div>
         ))}
         <label className="list-row reminder-row" style={{ alignItems: 'center' }}>
           <i className="ti ti-clock" style={{ color: 'var(--ink-2)', fontSize: 18 }} aria-hidden="true"></i>
@@ -1979,22 +2052,18 @@ function DataScreen({ onBack, t }) {
               <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
                 {duplicateCount} {t('importDuplicatesNote')}
               </p>
-              <div className="row gap">
-                <button type="button" className="secondary-button" onClick={() => handleConfirmImport(false)}>
-                  {t('importSkipDuplicates')} ({importPreview.list.length - duplicateCount})
-                </button>
-                <button type="button" className="primary-button" onClick={() => handleConfirmImport(true)}>
+              {/* The safe choice gets the gold and goes first. */}
+              <button type="button" className="primary-button" onClick={() => handleConfirmImport(false)}>
+                {t('importSkipDuplicates')} ({importPreview.list.length - duplicateCount})
+              </button>
+              <div className="row gap" style={{ marginTop: 10 }}>
+                <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => handleConfirmImport(true)}>
                   {t('importAllAnyway')}
                 </button>
+                <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => setImportPreview(null)}>
+                  {t('discard')}
+                </button>
               </div>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ width: '100%', marginTop: 10 }}
-                onClick={() => setImportPreview(null)}
-              >
-                {t('discard')}
-              </button>
             </>
           ) : (
             <>
@@ -2111,11 +2180,23 @@ function SubScreenSwipeWrapper({ onBack, children }) {
 export default function Settings({ initialView }) {
   const { t } = useApp()
   const [view, setView] = useState(initialView || 'menu')
+  // A page opens at its top (it used to keep the list's scroll and open
+  // past its own Back button); back on the list, you're where you were.
+  const menuScroll = useRef(0)
+  const firstView = useRef(true)
+  useLayoutEffect(() => {
+    if (firstView.current) {
+      firstView.current = false
+      return
+    }
+    window.scrollTo({ top: view === 'menu' ? menuScroll.current : 0, left: 0, behavior: 'instant' })
+  }, [view])
   const back = () => {
     setView('menu')
     closeSubView()
   }
   const open = (next) => {
+    menuScroll.current = window.scrollY
     setView(next)
     openSubView(() => setView('menu'))
   }

@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext.jsx'
 import { billDateWithinPeriod, billAppliesTo, todayLocalDate, findSubscriptions, getHiddenSubscriptions, setSubscriptionHidden, isHiddenSubscription } from '../db.js'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 import { useDesktop } from '../useDesktop.js'
-import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
+import { PageHead, PeriodNav, PhonePeriodRow } from '../components/PeriodNav.jsx'
 
 // Repeat charges still running that aren't a bill yet (found the same way as
 // Subscriptions), each with Add as bill and Not a bill.
@@ -86,7 +86,6 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   const bills = allBills.filter((b) => billAppliesTo(b, selectedMonth))
 
   const dueCount = bills.filter((b) => !b.payments[selectedMonth]).length
-  const total = bills.reduce((sum, b) => sum + b.amount, 0)
 
   // In date order within the pay period, so a bill due on the 1st of next
   // month sits after one due on the 25th of this one.
@@ -102,6 +101,9 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
       return { b, date: billDateWithinPeriod(selectedMonth, payDay, b.dueDay), payment, paidAmount }
     })
     .sort((x, y) => x.date.localeCompare(y.date))
+  // What was paid for the paid ones and the usual amount for the rest, the
+  // same sum the rows add up to (and the desktop totals use).
+  const total = rows.reduce((sum, r) => sum + (r.payment ? r.paidAmount : r.b.amount), 0)
   const desktop = useDesktop()
 
   // A bill whose amount changes asks what was paid before it's marked.
@@ -263,7 +265,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                             <>
                               {payment ? (
                                 <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>
-                                  {t('undo')}
+                                  {t('markUnpaid')}
                                 </button>
                               ) : (
                                 <button type="button" className="mini-button" onClick={() => startPay(b)}>
@@ -274,7 +276,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                                 type="button"
                                 className="mini-button"
                                 onClick={() => confirmRemove(b)}
-                                aria-label={t('confirmDeleteBill')}
+                                aria-label={tf(language, 'deleteBillLabel', { name: b.name })}
                               >
                                 <i className="ti ti-trash" aria-hidden="true"></i>
                               </button>
@@ -300,19 +302,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
 
   return (
     <div className="screen">
-      <div className="card">
-        <div className="row between">
-          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
-            <i className="ti ti-chevron-left" aria-hidden="true"></i>
-          </button>
-          <p className="section-title" style={{ margin: 0 }}>
-            {periodLabel}
-          </p>
-          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
-            <i className="ti ti-chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
+      <PhonePeriodRow />
 
       <ChargeSuggestions />
 
@@ -410,7 +400,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                 <div className="row gap">
                   {paid ? (
                     <button type="button" className="mini-button" onClick={() => unpayBill(b.id, selectedMonth)}>
-                      {t('undo')}
+                      {t('markUnpaid')}
                     </button>
                   ) : (
                     <button type="button" className="mini-button" onClick={() => startPay(b)}>
@@ -421,7 +411,7 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
                     type="button"
                     className="mini-button"
                     onClick={() => confirmRemove(b)}
-                    aria-label={t('confirmDeleteBill')}
+                    aria-label={tf(language, 'deleteBillLabel', { name: b.name })}
                   >
                     <i className="ti ti-trash" aria-hidden="true"></i>
                   </button>

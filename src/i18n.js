@@ -22,7 +22,7 @@ const strings = {
   subsEmpty: { en: 'Nothing found yet. Gild needs three charges at a steady rhythm to spot one.', fr: "Rien pour l'instant. Gild a besoin de trois paiements réguliers pour en repérer un.", 'pt-BR': 'Nada ainda. O Gild precisa de três cobranças regulares para identificar uma.', it: 'Ancora niente. Gild ha bisogno di tre addebiti regolari per riconoscerne uno.', es: 'Nada todavía. Gild necesita tres cargos regulares para detectar uno.' },
   inBills: { en: 'In bills', fr: 'Dans les factures', 'pt-BR': 'Nas contas', it: 'Nelle bollette', es: 'En facturas' },
   notABill: { en: 'not a bill', fr: "pas une facture", 'pt-BR': 'não é conta', it: 'non è una bolletta', es: 'no es factura' },
-  nextAround: { en: 'Next ~', fr: 'Prochain ~', 'pt-BR': 'Próxima ~', it: 'Prossimo ~', es: 'Próximo ~' },
+  nextAround: { en: 'Next around ', fr: 'Prochain vers le ', 'pt-BR': 'Próxima por volta de ', it: 'Prossimo verso il ', es: 'Próximo hacia el ' },
   expectedOn: { en: 'Expected', fr: 'Attendu le', 'pt-BR': 'Esperada em', it: 'Previsto il', es: 'Esperado el' },
   notChargedYet: { en: 'not charged yet', fr: 'pas encore prélevé', 'pt-BR': 'ainda não cobrada', it: 'non ancora addebitato', es: 'aún sin cobrar' },
   lastChargedOn: { en: 'Last', fr: 'Dernier', 'pt-BR': 'Última', it: 'Ultimo', es: 'Último' },
@@ -139,7 +139,7 @@ const strings = {
   tripBooked: { en: "Booked and paid later", fr: "Réservé et payé plus tard", "pt-BR": "Reservado e pago depois", it: "Prenotato e pagato dopo", es: "Reservado y pagado después" },
   tripToBook: { en: 'Still to book', fr: 'Encore à réserver', 'pt-BR': 'Ainda a reservar', it: 'Ancora da prenotare', es: 'Por reservar' },
   tripYou: { en: 'you {amount}', fr: 'vous {amount}', 'pt-BR': 'você {amount}', it: 'tu {amount}', es: 'tú {amount}' },
-  tripYouAbout: { en: 'you ~{amount}', fr: 'vous ~{amount}', 'pt-BR': 'você ~{amount}', it: 'tu ~{amount}', es: 'tú ~{amount}' },
+  tripYouAbout: { en: 'you about {amount}', fr: 'vous environ {amount}', 'pt-BR': 'você cerca de {amount}', it: 'tu circa {amount}', es: 'tú unos {amount}' },
   tripLikely: { en: 'likely {amount}', fr: 'probablement {amount}', 'pt-BR': 'provável {amount}', it: 'probabile {amount}', es: 'probable {amount}' },
   tripYourStillToPay: { en: 'Your share still to pay', fr: 'Votre part restant à payer', 'pt-BR': 'Sua parte ainda a pagar', it: 'La tua quota ancora da pagare', es: 'Tu parte por pagar' },
   tripStillToPay: { en: 'Still to pay', fr: 'Reste à payer', 'pt-BR': 'Ainda a pagar', it: 'Ancora da pagare', es: 'Por pagar' },
@@ -197,8 +197,8 @@ const strings = {
   ofBudgetUsed: { en: 'of budget used', fr: 'du budget utilisé', 'pt-BR': 'do orçamento utilizado', it: 'del budget utilizzato', es: 'del presupuesto utilizado' },
   categories: { en: 'Categories', fr: 'Catégories', 'pt-BR': 'Categorias', it: 'Categorie', es: 'Categorías' },
   addTransaction: { en: 'Add transaction', fr: 'Ajouter une transaction', 'pt-BR': 'Adicionar transação', it: 'Aggiungi transazione', es: 'Añadir transacción' },
-  previousMonth: { en: 'Previous month', fr: 'Mois précédent', 'pt-BR': 'Mês anterior', it: 'Mese precedente', es: 'Mes anterior' },
-  nextMonth: { en: 'Next month', fr: 'Mois suivant', 'pt-BR': 'Próximo mês', it: 'Mese successivo', es: 'Mes siguiente' },
+  previousMonth: { en: 'Previous pay period', fr: 'Période de paie précédente', 'pt-BR': 'Período de pagamento anterior', it: 'Periodo di paga precedente', es: 'Periodo de pago anterior' },
+  nextMonth: { en: 'Next pay period', fr: 'Période de paie suivante', 'pt-BR': 'Próximo período de pagamento', it: 'Periodo di paga successivo', es: 'Siguiente periodo de pago' },
 
   // Add / Edit transaction
   editTransaction: { en: 'Edit transaction', fr: 'Modifier la transaction', 'pt-BR': 'Editar transação', it: 'Modifica transazione', es: 'Editar transacción' },
@@ -218,7 +218,8 @@ const strings = {
   chooseCategory: { en: 'Choose a category', fr: 'Choisissez une catégorie', 'pt-BR': 'Escolha uma categoria', it: 'Scegli una categoria', es: 'Elige una categoría' },
 
   // Activity
-  thisMonth: { en: 'This month', fr: 'Ce mois-ci', 'pt-BR': 'Este mês', it: 'Questo mese', es: 'Este mes' },
+  // Activity's one period view: a pay period (shown under it), not a calendar month.
+  thisMonth: { en: 'Pay period', fr: 'Période de paie', 'pt-BR': 'Período de pagamento', it: 'Periodo di paga', es: 'Periodo de pago' },
   allTime: { en: 'All time', fr: 'Depuis toujours', 'pt-BR': 'Todo o período', it: 'Sempre', es: 'Todo el tiempo' },
   all: { en: 'All', fr: 'Tout', 'pt-BR': 'Tudo', it: 'Tutto', es: 'Todo' },
   clearFilter: { en: 'Clear filter', fr: 'Effacer le filtre', 'pt-BR': 'Limpar filtro', it: 'Cancella filtro', es: 'Borrar filtro' },
@@ -329,8 +330,8 @@ const strings = {
   newCategoryName: { en: 'New category name', fr: 'Nom de la nouvelle catégorie', 'pt-BR': 'Nome da nova categoria', it: 'Nome nuova categoria', es: 'Nombre de la nueva categoría' },
   icon: { en: 'Icon', fr: 'Icône', 'pt-BR': 'Ícone', it: 'Icona', es: 'Icono' },
   addCategory: { en: 'Add category', fr: 'Ajouter une catégorie', 'pt-BR': 'Adicionar categoria', it: 'Aggiungi categoria', es: 'Añadir categoría' },
-  noMonthlyLimit: { en: 'No monthly limit', fr: 'Aucune limite mensuelle', 'pt-BR': 'Sem limite mensal', it: 'Nessun limite mensile', es: 'Sin límite mensual' },
-  rolloverLabel: { en: 'Roll over unused budget to next month', fr: 'Reporter le budget non utilisé au mois suivant', 'pt-BR': 'Transferir orçamento não usado para o próximo mês', it: 'Riporta il budget non utilizzato al mese successivo', es: 'Trasladar el presupuesto sin usar al mes siguiente' },
+  noMonthlyLimit: { en: 'No limit', fr: 'Aucune limite', 'pt-BR': 'Sem limite', it: 'Nessun limite', es: 'Sin límite' },
+  rolloverLabel: { en: 'Carry what’s left into the next pay period', fr: 'Reporter ce qui reste sur la période suivante', 'pt-BR': 'Levar o que sobrar para o próximo período', it: 'Riporta quello che avanza al periodo successivo', es: 'Pasar lo que sobre al siguiente periodo' },
   backup: { en: 'Backup', fr: 'Sauvegarde', 'pt-BR': 'Backup', it: 'Backup', es: 'Copia de seguridad' },
   backupNote: { en: 'Your data is kept on this device. If you sign in, an encrypted copy syncs to your account that only you can unlock. Export a backup file before switching phones or clearing browser data, and restore it the same way afterwards.', fr: "Vos données sont gardées sur cet appareil. Si vous vous connectez, une copie chiffrée se synchronise avec votre compte, et vous seul pouvez l'ouvrir. Exportez un fichier de sauvegarde avant de changer de téléphone ou d'effacer les données du navigateur, et restaurez-le de la même façon ensuite.", 'pt-BR': 'Seus dados ficam guardados neste aparelho. Se você entrar, uma cópia criptografada sincroniza com a sua conta, e só você consegue abri-la. Exporte um arquivo de backup antes de trocar de celular ou limpar os dados do navegador, e restaure da mesma forma depois.', it: 'I tuoi dati restano su questo dispositivo. Se accedi, una copia cifrata si sincronizza con il tuo account, e solo tu puoi aprirla. Esporta un file di backup prima di cambiare telefono o cancellare i dati del browser, e ripristinalo allo stesso modo in seguito.', es: 'Tus datos se guardan en este dispositivo. Si inicias sesión, una copia cifrada se sincroniza con tu cuenta, y solo tú puedes abrirla. Exporta un archivo de copia de seguridad antes de cambiar de teléfono o borrar los datos del navegador, y restáuralo de la misma forma después.' },
   exportBackup: { en: 'Export backup', fr: 'Exporter la sauvegarde', 'pt-BR': 'Exportar backup', it: 'Esporta backup', es: 'Exportar copia' },
@@ -592,7 +593,7 @@ const strings = {
   freeUntilPayday: { en: 'Free until payday', fr: "Libre jusqu'à la paie", 'pt-BR': 'Livre até o pagamento', it: 'Libero fino allo stipendio', es: 'Libre hasta el cobro' },
   aboutADay: { en: 'About {amount} a day', fr: 'Environ {amount} par jour', 'pt-BR': 'Cerca de {amount} por dia', it: 'Circa {amount} al giorno', es: 'Unos {amount} al día' },
   inAccounts: { en: 'In accounts', fr: 'Sur les comptes', 'pt-BR': 'Nas contas', it: 'Sui conti', es: 'En las cuentas' },
-  thisPayVsPeriod: { en: 'This pay vs this period', fr: 'Cette paie face à la période', 'pt-BR': 'Este salário vs o período', it: 'Questo stipendio vs il periodo', es: 'Este sueldo frente al periodo' },
+  thisPayVsPeriod: { en: 'What’s left of this pay', fr: 'Ce qui reste de cette paie', 'pt-BR': 'O que sobra deste salário', it: 'Quanto resta di questo stipendio', es: 'Lo que queda de este sueldo' },
   payLineSub: { en: '{in} in · {spent} spent · {due} bills and transfers', fr: '{in} reçus · {spent} dépensés · {due} factures et virements', 'pt-BR': '{in} entrou · {spent} gasto · {due} contas e transferências', it: '{in} entrati · {spent} spesi · {due} bollette e trasferimenti', es: '{in} de ingresos · {spent} gastado · {due} facturas y transferencias' },
   savedThisPay: { en: '{amount} put into savings', fr: '{amount} mis en épargne', 'pt-BR': '{amount} guardado na poupança', it: '{amount} messi nei risparmi', es: '{amount} a tus ahorros' },
   balanceNowTitle: { en: "What's in {name} now?", fr: 'Combien sur {name} maintenant ?', 'pt-BR': 'Quanto tem em {name} agora?', it: "Quanto c'è su {name} adesso?", es: '¿Cuánto hay en {name} ahora?' },
@@ -773,6 +774,37 @@ const strings = {
   chargesNotBills: { en: "{n} repeat charges aren't bills", fr: "{n} prélèvements réguliers ne sont pas des factures", "pt-BR": "{n} cobranças repetidas não são contas", it: "{n} addebiti ricorrenti non sono bollette", es: "{n} cargos repetidos no son facturas" },
   chargeEveryMonth: { en: "{amount} every month · next around {date}", fr: "{amount} chaque mois · prochain vers le {date}", "pt-BR": "{amount} todo mês · próxima por volta de {date}", it: "{amount} ogni mese · prossimo verso il {date}", es: "{amount} cada mes · próximo hacia el {date}" },
   notABillFor: { en: "{name} isn't a bill", fr: "{name} n'est pas une facture", "pt-BR": "{name} não é conta", it: "{name} non è una bolletta", es: "{name} no es factura" },
+  // 29 Dec 2026 audit round (the mock board)
+  goalFromHigh: { en: 'From a high of {amount}', fr: 'Depuis un pic de {amount}', 'pt-BR': 'A partir do pico de {amount}', it: 'Da un massimo di {amount}', es: 'Desde un máximo de {amount}' },
+  applePayDismissed: { en: 'Payment dismissed', fr: 'Paiement écarté', 'pt-BR': 'Pagamento descartado', it: 'Pagamento scartato', es: 'Pago descartado' },
+  applePayDismissedN: { en: '{n} payments dismissed', fr: '{n} paiements écartés', 'pt-BR': '{n} pagamentos descartados', it: '{n} pagamenti scartati', es: '{n} pagos descartados' },
+  saved: { en: 'Saved', fr: 'Enregistré', 'pt-BR': 'Salvo', it: 'Salvato', es: 'Guardado' },
+  limitEachPeriod: { en: 'Limit each pay period', fr: 'Limite par période de paie', 'pt-BR': 'Limite por período de pagamento', it: 'Limite per periodo di paga', es: 'Límite por periodo de pago' },
+  backToToday: { en: 'Back to today', fr: "Revenir à aujourd’hui", 'pt-BR': 'Voltar para hoje', it: 'Torna a oggi', es: 'Volver a hoy' },
+  // 29 Dec 2026 audit fixes
+  unknownMerchant: { en: "Unknown merchant", fr: "Commerçant inconnu", 'pt-BR': "Estabelecimento desconhecido", it: "Commerciante sconosciuto", es: "Comercio desconocido" },
+  discardScans: { en: "Discard every receipt here?", fr: "Ignorer tous les reçus ici ?", 'pt-BR': "Descartar todos os recibos aqui?", it: "Scartare tutte le ricevute qui?", es: "¿Descartar todos los recibos de aquí?" },
+  scanNeedAmountDate: { en: "Each receipt needs an amount and a date.", fr: "Chaque reçu a besoin d’un montant et d’une date.", 'pt-BR': "Cada recibo precisa de um valor e uma data.", it: "Ogni ricevuta ha bisogno di un importo e di una data.", es: "Cada recibo necesita un importe y una fecha." },
+  scanSavedSomeLeft: { en: "Saved {saved}. The ones still here need an amount and a date.", fr: "{saved} enregistrés. Ceux qui restent ici ont besoin d’un montant et d’une date.", 'pt-BR': "{saved} salvos. Os que ficaram aqui precisam de valor e data.", it: "{saved} salvate. Quelle rimaste qui hanno bisogno di importo e data.", es: "{saved} guardados. Los que quedan aquí necesitan importe y fecha." },
+  transactionsDeletedN: { en: "{n} transactions deleted ({amount})", fr: "{n} transactions supprimées ({amount})", 'pt-BR': "{n} transações excluídas ({amount})", it: "{n} transazioni eliminate ({amount})", es: "{n} transacciones eliminadas ({amount})" },
+  paymentRemoved: { en: "Payment removed", fr: "Paiement retiré", 'pt-BR': "Pagamento removido", it: "Pagamento rimosso", es: "Pago quitado" },
+  dismiss: { en: "Dismiss", fr: "Fermer", 'pt-BR': "Fechar", it: "Chiudi", es: "Cerrar" },
+  qrAlt: { en: "QR code that opens Gild on your phone", fr: "Code QR qui ouvre Gild sur votre téléphone", 'pt-BR': "Código QR que abre o Gild no seu celular", it: "Codice QR che apre Gild sul telefono", es: "Código QR que abre Gild en tu móvil" },
+  markUnpaid: { en: "Mark unpaid", fr: "Marquer impayé", 'pt-BR': "Marcar não pago", it: "Segna non pagato", es: "Marcar no pagado" },
+  deleteBillLabel: { en: "Delete the bill {name}", fr: "Supprimer la facture {name}", 'pt-BR': "Excluir a conta {name}", it: "Elimina la bolletta {name}", es: "Eliminar la factura {name}" },
+  signOutConfirm: { en: "Sign out? This computer forgets your data until you sign in again. It stays safe in your account.", fr: "Se déconnecter ? Cet ordinateur oublie vos données jusqu’à la prochaine connexion. Elles restent en sécurité dans votre compte.", 'pt-BR': "Sair? Este computador esquece seus dados até você entrar de novo. Eles continuam seguros na sua conta.", it: "Uscire? Questo computer dimentica i tuoi dati finché non accedi di nuovo. Restano al sicuro nel tuo account.", es: "¿Cerrar sesión? Este ordenador olvida tus datos hasta que vuelvas a entrar. Siguen a salvo en tu cuenta." },
+  signOutUnsynced: { en: "Your latest changes haven’t reached your account yet, so signing out now loses them. Sign out anyway?", fr: "Vos dernières modifications ne sont pas encore arrivées sur votre compte, donc vous les perdrez en vous déconnectant. Se déconnecter quand même ?", 'pt-BR': "Suas últimas mudanças ainda não chegaram à sua conta e se perdem se você sair agora. Sair mesmo assim?", it: "Le ultime modifiche non sono ancora arrivate al tuo account, quindi uscendo ora le perdi. Uscire comunque?", es: "Tus últimos cambios aún no han llegado a tu cuenta, así que si cierras sesión ahora los pierdes. ¿Cerrar sesión de todos modos?" },
+  notNowSignedOut: { en: "You’re signed out, and nothing was uploaded. Sign in again whenever you want to sync.", fr: "Vous êtes déconnecté et rien n’a été envoyé. Vous pourrez vous reconnecter quand vous voudrez synchroniser.", 'pt-BR': "Você saiu e nada foi enviado. Entre de novo quando quiser sincronizar.", it: "Sei uscito e non è stato caricato nulla. Accedi di nuovo quando vuoi sincronizzare.", es: "Has cerrado sesión y no se subió nada. Vuelve a entrar cuando quieras sincronizar." },
+  enterAName: { en: "Give it a name", fr: "Il faut un nom", 'pt-BR': "Dê um nome", it: "Serve un nome", es: "Ponle un nombre" },
+  enterTheirName: { en: "Add their name", fr: "Ajoutez son nom", 'pt-BR': "Coloque o nome da pessoa", it: "Aggiungi il suo nome", es: "Añade su nombre" },
+  enterDueDay: { en: "Pick a due day from 1 to 31", fr: "Choisissez un jour entre 1 et 31", 'pt-BR': "Escolha um dia de 1 a 31", it: "Scegli un giorno da 1 a 31", es: "Elige un día del 1 al 31" },
+  pinEnterAll: { en: "Type all {n} numbers of your PIN", fr: "Tapez les {n} chiffres de votre PIN", 'pt-BR': "Digite os {n} números do seu PIN", it: "Inserisci tutte le {n} cifre del PIN", es: "Escribe los {n} números de tu PIN" },
+  goalPastDate: { en: "The date has passed", fr: "La date est passée", 'pt-BR': "A data já passou", it: "La data è passata", es: "La fecha ya pasó" },
+  categoryExample: { en: "Pets", fr: "Animaux", 'pt-BR': "Animais", it: "Animali", es: "Mascotas" },
+  owedExample: { en: "Jamie", fr: "Camille", 'pt-BR': "Lucas", it: "Giulia", es: "Lucía" },
+  debtExample: { en: "Car loan", fr: "Crédit auto", 'pt-BR': "Financiamento do carro", it: "Rata auto", es: "Préstamo del coche" },
+  loading: { en: "Loading", fr: "Chargement", 'pt-BR': "Carregando", it: "Caricamento", es: "Cargando" },
+  tripBookedCount: { en: "{n} booked", fr: "{n} réservés", 'pt-BR': "{n} reservados", it: "{n} prenotati", es: "{n} reservados" },
 }
 
 export function t(lang, key) {
@@ -854,8 +886,12 @@ export function parseAmount(input, lang = 'en') {
 // Building a number formatter costs about 60 times more than using one,
 // and a long list formats thousands of amounts, so each one is kept.
 const moneyFormats = new Map()
-export function formatMoney(lang, currency, amount, { decimals = 0 } = {}) {
-  const value = typeof amount === 'number' ? amount : 0
+export function formatMoney(lang, currency, amount, { decimals: asked = 0 } = {}) {
+  // float dust (−0.000001) and −0 are plain zero, with no minus
+  const value = typeof amount === 'number' && Math.abs(amount) >= 0.005 ? amount : 0
+  // Whole units round anything under half a euro to "€0", and a negative
+  // one to "−€0" (the dial said "OVER BY €0" in coral). Those show cents.
+  const decimals = asked === 0 && value !== 0 && Math.abs(value) < 0.5 ? 2 : asked
   const code = currency?.code || 'EUR'
   try {
     const key = `${lang}|${code}|${decimals}`

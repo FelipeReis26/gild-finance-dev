@@ -99,7 +99,12 @@ export default function NavBar({ active, onChange, desktop, onAdd }) {
         >
           <i className="ti ti-menu-2" aria-hidden="true"></i>
         </button>
-        <span className="wordmark">GILD</span>
+        {/* The Dashboard keeps the wordmark; every other screen says where you are. */}
+        {active === 'dashboard' ? (
+          <span className="wordmark">GILD</span>
+        ) : (
+          <span className="bar-title">{items.find((i) => i.key === active)?.label || ''}</span>
+        )}
         {syncShown && (
           // green synced, gold syncing, coral offline or needing a sign-in
           <button type="button" className={`sync-dot is-${sync.state}`} aria-live="polite" onClick={() => onChange('settings')}>

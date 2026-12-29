@@ -64,11 +64,11 @@ function DeskTitle({ tab }) {
   )
 }
 
-function CancelBar({ onCancel }) {
+function AddButton({ onAdd }) {
   const { t } = useApp()
   return (
-    <button type="button" className="close-overlay" onClick={onCancel}>
-      {t('cancel')}
+    <button type="button" className="fab" onClick={onAdd} aria-label={t('addTransaction')}>
+      <i className="ti ti-plus" aria-hidden="true"></i>
     </button>
   )
 }
@@ -87,6 +87,10 @@ export default function App() {
   const [needsOnboarding, setNeedsOnboarding] = useState(null)
   const [settingsInitialView, setSettingsInitialView] = useState(null)
   const desktop = useDesktop()
+  const [scanOpened, setScanOpened] = useState(false)
+  useEffect(() => {
+    if (tab === 'scan') setScanOpened(true)
+  }, [tab])
 
   useEffect(() => {
     getPasscode().then((code) => setLocked(!!code))
@@ -138,6 +142,16 @@ export default function App() {
     pushEntry()
   }
 
+  // The sidebar's Add transaction, which stays clickable under a dialog.
+  function addFromNav() {
+    if (overlay === 'addTransaction' && !editingTx) return
+    if (overlay) {
+      if (!confirmDiscard()) return
+      closeOverlay()
+    }
+    openOverlay('addTransaction')
+  }
+
   function openEditTransaction(tx) {
     setEditingTx(tx)
     openOverlay('addTransaction')
@@ -185,6 +199,12 @@ export default function App() {
   }
 
   function handleTabChange(nextTab) {
+    // On desktop the sidebar stays usable under a dialog. Moving to another
+    // screen closes the dialog, asking first if something was typed.
+    if (overlay) {
+      if (!confirmDiscard()) return
+      closeOverlay()
+    }
     setCategoryDrillDown(null)
     setSettingsInitialView(null)
     goToTab(nextTab)
@@ -284,10 +304,9 @@ export default function App() {
         <Onboarding
           onDone={(goToImport) => {
             setNeedsOnboarding(false)
-            if (goToImport) {
-              setTab('settings')
-              setSettingsInitialView('data')
-            }
+            // Scan is where statements and screenshots are read. Settings ->
+            // Data only takes Gild's own backup files.
+            if (goToImport) setTab('scan')
           }}
         />
       </>
@@ -319,19 +338,20 @@ export default function App() {
               }}
             />
           )}
-          {overlay === 'plan' && <PaydayPlan onDone={closeOverlay} />}
+          {overlay === 'plan' && <PaydayPlan onDone={closeOverlay} onCancel={desktop ? undefined : cancelOverlay} />}
           {overlay === 'review' && (
             <PaydayReview
               periodKey={reviewKey}
+              onCancel={desktop ? undefined : cancelOverlay}
               onPlan={() => {
                 // the review's history entry becomes the plan's
                 setOverlay('plan')
               }}
             />
           )}
-          {overlay === 'trip' && <TripDetail slug={tripSlug} />}
+          {overlay === 'trip' && <TripDetail slug={tripSlug} onCancel={desktop ? undefined : cancelOverlay} />}
           {overlay === 'addBill' && (
-            <AddBill prefill={editingBill} editingId={editingBill?.id} onDone={closeOverlay} />
+            <AddBill prefill={editingBill} editingId={editingBill?.id} onDone={closeOverlay} onCancel={desktop ? undefined : cancelOverlay} />
           )}
     </>
   )
@@ -403,7 +423,13 @@ export default function App() {
             <Bills onAddBill={() => openOverlay('addBill')} onEditBill={openEditBill} onPlan={() => openOverlay('plan')} />
           )}
           <Suspense fallback={null}>
-            {showScreen && tab === 'scan' && <ScanImport onConfirmed={() => setTab('dashboard')} />}
+            {/* Scan stays mounted once opened, so receipts that were read and
+                checked are still there after a look at another screen. */}
+            {(tab === 'scan' || scanOpened) && (
+              <div hidden={tab !== 'scan' || !showScreen}>
+                <ScanImport onConfirmed={() => setTab('dashboard')} />
+              </div>
+            )}
             {showScreen && tab === 'settings' && <Settings initialView={settingsInitialView} />}
           </Suspense>
           {showScreen && tab === 'balances' && <Balances />}
@@ -411,9 +437,13 @@ export default function App() {
         </main>
 
         {(!overlay || desktop) && (
-          <NavBar active={tab} onChange={handleTabChange} desktop={desktop} onAdd={() => openOverlay('addTransaction')} />
+          <NavBar active={tab} onChange={handleTabChange} desktop={desktop} onAdd={addFromNav} />
         )}
-        {overlay && !desktop && <CancelBar onCancel={cancelOverlay} />}
+        {/* Phone: the thing you do most, within reach on the two screens it
+            belongs to. Hidden while a form is open. */}
+        {!desktop && !overlay && (tab === 'dashboard' || tab === 'transactions') && (
+          <AddButton onAdd={() => openOverlay('addTransaction')} />
+        )}
         <UndoToast />
         <NoticeToast />
       </div>

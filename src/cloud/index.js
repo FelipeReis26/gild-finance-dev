@@ -412,13 +412,21 @@ export const cloud = {
   },
 
   // clearLocal: the website forgets everything; the phone keeps its copy.
-  async signOut({ clearLocal = false } = {}) {
+  // keepUnsynced: if the last sync fails, stop before anything is cleared
+  // and throw `unsynced`, so the person can choose (the website's Sign out).
+  async signOut({ clearLocal = false, keepUnsynced = false } = {}) {
     if (started) {
       try {
         flushNotes(true)
         await sync.run()
       } catch {
-        // offline: on the phone the copy stays; on the website it's cleared anyway
+        // offline: on the phone the copy stays; on the website it's cleared
+        // anyway once the person has said that's fine
+        if (clearLocal && keepUnsynced) {
+          const err = new Error('unsynced')
+          err.code = 'unsynced'
+          throw err
+        }
       }
     }
     stop()

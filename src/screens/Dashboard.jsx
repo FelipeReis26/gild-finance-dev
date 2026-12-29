@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { updateWidgets, widgetSummary, widgetFiguresHidden } from '../widgets.js'
 import { useApp } from '../context/AppContext.jsx'
 import BreakdownRing from '../components/BreakdownRing.jsx'
 import ApplePayCard from '../components/ApplePayCard.jsx'
 import { useSwipe } from '../useSwipe.js'
 import { useDesktop } from '../useDesktop.js'
-import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
+import { PageHead, PeriodNav, PhonePeriodRow } from '../components/PeriodNav.jsx'
 import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i18n.js'
 import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
 
 const DAY_MS = 86400000
+
+// What was left open, kept while the app runs.
+const remembered = { insights: null, unused: false }
 
 export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onReview, onOpenTrip, onNavigate }) {
   const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, accounts, transactions, bills, balances, categories, tripsy, t } =
@@ -17,17 +20,36 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   const swipe = useSwipe({ onSwipeLeft: () => changeMonth(1), onSwipeRight: () => changeMonth(-1) })
   const desktop = useDesktop()
   // Desktop has the room, so the spending and income rings start open there.
-  const [showInsights, setShowInsights] = useState(desktop)
-  const [showUnused, setShowUnused] = useState(false)
+  // Remembered for the session: on the phone the Dashboard closes under a
+  // form, and Insights used to fold shut again after every new expense.
+  const [showInsights, setShowInsightsState] = useState(remembered.insights ?? desktop)
+  // Phone: an account row in the list opens to show its sum underneath.
+  const [openAcct, setOpenAcct] = useState(null)
+  const [showUnused, setShowUnusedState] = useState(remembered.unused)
+  const setShowInsights = (fn) =>
+    setShowInsightsState((v) => {
+      const next = typeof fn === 'function' ? fn(v) : fn
+      remembered.insights = next
+      return next
+    })
+  const setShowUnused = (fn) =>
+    setShowUnusedState((v) => {
+      const next = typeof fn === 'function' ? fn(v) : fn
+      remembered.unused = next
+      return next
+    })
   const categoriesRef = useRef(null)
   // Payday card: the first three days of a period, until planned or put off.
   const [planState, setPlanStateLocal] = useState(undefined)
   const nowKey = currentPeriodKey(payDay)
   useEffect(() => {
     getPlanState(nowKey).then((st) => setPlanStateLocal(st))
+    const onPlan = () => getPlanState(nowKey).then((st) => setPlanStateLocal(st))
+    window.addEventListener('gild-plan-state', onPlan)
+    return () => window.removeEventListener('gild-plan-state', onPlan)
   }, [nowKey])
 
-  if (!summary) return <p className="muted">Loading</p>
+  if (!summary) return <p className="muted">{t('loading')}</p>
 
   const money = (v, decimals = 0) => formatMoney(language, currency, v, { decimals })
   // The dial's figure steps down a size when it gets long, so a very large
@@ -127,8 +149,17 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   // column on the phone, a grid on desktop.
   const freeAccounts = useFree ? (
               <div className="card free-accounts">
-                {fup.accounts.map((r) => (
-                  <div className={`free-acct ${r.stale ? 'is-stale' : ''}`} key={r.id}>
+                {fup.accounts.map((r) => {
+                  const acct = !desktop && accounts.find((a) => a.id === r.id)
+                  const rb = acct ? accountBalance(acct, transactions, accounts) : null
+                  const open = rb && openAcct === r.id
+                  const Row = rb ? 'button' : 'div'
+                  return (
+                  <Fragment key={r.id}>
+                  <Row
+                    className={`free-acct ${r.stale ? 'is-stale' : ''} ${rb ? 'is-tap' : ''}`}
+                    {...(rb ? { type: 'button', 'aria-expanded': open, onClick: () => setOpenAcct(open ? null : r.id) } : {})}
+                  >
                     <span>
                       {r.name}
                       <span className="free-acct-when">
@@ -143,9 +174,25 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                                 : shortDate(r.checkedAt)}
                       </span>
                     </span>
-                    <span className="free-acct-value">{r.missing ? '–' : money(r.balance, 2)}</span>
-                  </div>
-                ))}
+                    <span className="free-acct-value">
+                      {r.missing ? '–' : money(r.balance, 2)}
+                      {rb && <i className={`ti ${open ? 'ti-chevron-up' : 'ti-chevron-down'} chev`} aria-hidden="true"></i>}
+                    </span>
+                  </Row>
+                  {open && (
+                    <div className="acct-maths">
+                      <p className="sum">
+                        {money(rb.opening, 2)} + {money(rb.income, 2)} − {money(rb.spent, 2)}
+                      </p>
+                      <p>
+                        {t('cashSince')} {new Date(rb.since + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })} · {rb.counted}{' '}
+                        {t('cashCounted')}
+                      </p>
+                    </div>
+                  )}
+                  </Fragment>
+                  )
+                })}
                 <div className="free-pay">
                   <div>
                     <p className="row-title">{t('thisPayVsPeriod')}</p>
@@ -364,8 +411,9 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
             </svg>
             <div className="goal-body">
               <div className="goal-head">
-                <span className="engraved">
-                  {t('goal')} · {a.name}
+                <span className="engraved one-line">
+                  <span className="sr-only">{t('goal')} </span>
+                  {a.name}
                 </span>
                 <span className={p.onTrack ? 'pill-ok' : 'pill-warn'}>{status}</span>
               </div>
@@ -383,10 +431,15 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               <p className="goal-line">
                 {p.reached
                   ? `${t('byDate')} ${byLabel}`
-                  : p.hasBill && p.onTrack
+                  : p.paydaysLeft === 0
+                    ? `${t('goalPastDate')} · ${t('byDate')} ${byLabel}`
+                    : p.hasBill && p.onTrack
                     ? `${money(p.perPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`
                     : `${t('needs')} ${money(p.neededPerPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`}
               </p>
+              {p.high != null && !p.reached && (
+                <p className="goal-line" style={{ color: 'var(--ink-3)' }}>{tf(language, 'goalFromHigh', { amount: money(p.high) })}</p>
+              )}
               {trip && (
                 <p className="goal-src">
                   <i className="ti ti-plane" aria-hidden="true"></i>
@@ -761,17 +814,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
 
   return (
     <div className="screen" {...swipe}>
-      <div className="period-row">
-        <p className="period-label">{periodLabel}</p>
-        <div className="period-nav">
-          <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
-            <i className="ti ti-chevron-left" aria-hidden="true"></i>
-          </button>
-          <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
-            <i className="ti ti-chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
+      <PhonePeriodRow />
 
       {promptCards}
 
@@ -787,11 +830,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
 
       {/* One figure per tracked account. A single combined balance could never
           match either bank statement, so each account reconciles on its own. */}
-      {accountCards}
-
-      <button type="button" className="primary-button" onClick={onAddTransaction}>
-        <i className="ti ti-plus" aria-hidden="true"></i> {t('addTransaction')}
-      </button>
+      {/* With the accounts list above, each account's sum opens from its row. */}
+      {!freeAccounts && accountCards}
 
       {(monthTrend.length > 1 || hasSpend) && (
         <>

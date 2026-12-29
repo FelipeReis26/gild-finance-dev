@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext.jsx'
 import { findImportDuplicates, getMerchantMap, rememberMerchantCategory, lookupMerchantCategory, getShopRules, matchShopRule } from '../db.js'
 import { scanImages, parseReceiptText, learnFromHistory } from '../receipt.js'
 import StatementImport from './StatementImport.jsx'
-import { parseAmount } from '../i18n.js'
+import { parseAmount, tf } from '../i18n.js'
 
 export default function ScanImport({ onConfirmed }) {
   const { categories, transactions, language, addTransaction, t } = useApp()
@@ -38,6 +38,9 @@ export default function ScanImport({ onConfirmed }) {
     const guessed = (rememberedOk && remembered) || (known && learned.categoryId) || parsed.guessedCategoryId
     return {
       ...parsed,
+      // No shop found: the field starts empty and says so in the reader's
+      // language, rather than holding English text that would be saved.
+      merchant: parsed.merchant === 'Unknown merchant' ? '' : parsed.merchant,
       // Money shows its cents: "3.30", not "3.3".
       amount: parsed.amount ? Number(parsed.amount).toFixed(2) : '',
       id: Math.random().toString(36).slice(2, 9),
@@ -60,7 +63,7 @@ export default function ScanImport({ onConfirmed }) {
       const rules = await getShopRules()
       const parsed = scans
         .map((sc) => interpret(sc.text, merchantMap, sc.confidence, rules))
-        .filter((r) => r.amount || r.merchant !== 'Unknown merchant')
+        .filter((r) => r.amount || r.merchant)
       if (!parsed.length) {
         setError(t('couldNotRead'))
       } else {
@@ -83,11 +86,13 @@ export default function ScanImport({ onConfirmed }) {
   const drop = (id) => setResults((rs) => rs.filter((r) => r.id !== id))
 
   async function handleConfirmAll() {
-    const valid = results.filter((r) => {
-      return parseAmount(r.amount, language) > 0
-    })
+    // A receipt needs an amount and a date (iOS's Reset empties the date,
+    // and a row with no date belongs to no period).
+    const ready = (r) => parseAmount(r.amount, language) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '')
+    const valid = results.filter(ready)
+    const left = results.filter((r) => !ready(r))
     if (!valid.length) {
-      setError(t('enterValidAmount'))
+      setError(t('scanNeedAmountDate'))
       return
     }
     for (const r of valid) {
@@ -96,13 +101,19 @@ export default function ScanImport({ onConfirmed }) {
         amount: parseAmount(r.amount, language),
         categoryId: r.guessedCategoryId,
         date: r.date,
-        note: r.merchant
+        note: r.merchant.trim() || t('unknownMerchant')
       })
       // Confirming is the teaching moment: whatever category this shop ends
       // up in, that is what it means next time.
-      if (r.merchant && r.merchant !== 'Unknown merchant') {
-        await rememberMerchantCategory(r.merchant, r.guessedCategoryId)
+      if (r.merchant.trim()) {
+        await rememberMerchantCategory(r.merchant.trim(), r.guessedCategoryId)
       }
+    }
+    // The ones that couldn't be saved stay here to be fixed, and say so.
+    if (left.length) {
+      setResults(left)
+      setError(tf(language, 'scanSavedSomeLeft', { saved: valid.length }))
+      return
     }
     setResults([])
     onConfirmed?.()
@@ -188,7 +199,7 @@ export default function ScanImport({ onConfirmed }) {
     )
   }
 
-  if (error) {
+  if (error && !results.length) {
     return (
       <div className="screen">
         <div className="card scan-drop">
@@ -254,7 +265,12 @@ export default function ScanImport({ onConfirmed }) {
           />
 
           <label className="field-label">{t('merchant')}</label>
-          <input type="text" value={r.merchant} onChange={(e) => patch(r.id, { merchant: e.target.value })} />
+          <input
+            type="text"
+            value={r.merchant}
+            placeholder={t('unknownMerchant')}
+            onChange={(e) => patch(r.id, { merchant: e.target.value })}
+          />
 
           <label className="field-label">
             {t('category')}
@@ -275,7 +291,10 @@ export default function ScanImport({ onConfirmed }) {
           <input
             type="date"
             value={r.date}
-            onChange={(e) => patch(r.id, { date: e.target.value })}
+            onChange={(e) => {
+              patch(r.id, { date: e.target.value })
+              setError('')
+            }}
             style={{ marginBottom: r.rawText ? 14 : 0 }}
           />
 
@@ -308,7 +327,17 @@ export default function ScanImport({ onConfirmed }) {
       )}
 
       <div className="row gap">
-        <button type="button" className="secondary-button" style={{ flex: 1 }} onClick={() => setResults([])}>
+        <button
+          type="button"
+          className="secondary-button"
+          style={{ flex: 1 }}
+          onClick={() => {
+            // every checked receipt goes, so ask first
+            if (!window.confirm(t('discardScans'))) return
+            setResults([])
+            setError('')
+          }}
+        >
           {t('discard')}
         </button>
         <button type="button" className="primary-button" style={{ flex: 2, width: 'auto' }} onClick={handleConfirmAll}>

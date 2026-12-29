@@ -1,3 +1,4 @@
+import SaveBar from '../components/SaveBar.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { tripShare, tripLink } from '../tripsy.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
@@ -7,11 +8,17 @@ import { tripSpendSummary, spendItems, waitingCount } from '../tripSpend.js'
 
 // One trip as Tripsy has it: what's paid, what's booked but paid later, and
 // what isn't booked yet, with your share beside each.
-export default function TripDetail({ slug }) {
+export default function TripDetail({ slug, onCancel }) {
   const { tripsy, balances, currency, language, t } = useApp()
   const money = (v) => formatMoney(language, currency, v, { decimals: 0 })
   const trip = tripsy.trips.find((x) => x.slug === slug)
-  if (!trip) return <p className="muted">{t('tripNotFound')}</p>
+  if (!trip)
+    return (
+      <>
+        <p className="muted">{t('tripNotFound')}</p>
+        {onCancel && <SaveBar onCancel={onCancel} />}
+      </>
+    )
 
   const share = tripShare(trip)
   const pct = Math.round(share.split * 100)
@@ -54,7 +61,7 @@ export default function TripDetail({ slug }) {
             <span>
               <span className="plan-label">{t('tripBooked')}</span>
               <span className="plan-sub">
-                {trip.booked.length} · {[...new Set(trip.booked.map((b) => month(b.dueMonth)).filter(Boolean))].join(', ')}
+                {tf(language, 'tripBookedCount', { n: trip.booked.length })} · {[...new Set(trip.booked.map((b) => month(b.dueMonth)).filter(Boolean))].join(', ')}
               </span>
             </span>
             <span className="trip-fig">
@@ -67,7 +74,9 @@ export default function TripDetail({ slug }) {
           <div className="trip-row" key={o.label}>
             <span className="plan-label">{o.label}</span>
             <span className="trip-fig">
-              {o.currency} {o.amount}
+              {Number.isFinite(Number(o.amount)) && /^[A-Z]{3}$/.test(o.currency || '')
+                ? formatForeign(language, o.currency, Math.round(Number(o.amount) * 100), localeFor)
+                : `${o.currency} ${o.amount}`}
             </span>
           </div>
         ))}
@@ -109,6 +118,7 @@ export default function TripDetail({ slug }) {
       <a className="secondary-button trip-link" href={tripLink(trip.url, slug)} target="_blank" rel="noreferrer">
         <i className="ti ti-external-link" aria-hidden="true"></i> {t('tripView')}
       </a>
+      {onCancel && <SaveBar onCancel={onCancel} />}
     </div>
   )
 }

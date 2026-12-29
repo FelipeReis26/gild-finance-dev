@@ -5,12 +5,16 @@ import { useRef } from 'react'
 // or onSwipeRight once a horizontal drag clears the threshold, and
 // ignores drags that are more vertical than horizontal (so it doesn't
 // fight with normal scrolling).
+const EDGE_WIDTH = 24
+
 export function useSwipe({ onSwipeLeft, onSwipeRight, threshold = 60 }) {
   const start = useRef(null)
 
   function onTouchStart(e) {
     const t = e.touches[0]
-    start.current = { x: t.clientX, y: t.clientY }
+    // A swipe from the very edge is the app's "go back" gesture
+    // (useEdgeSwipeBack below), so it isn't this swipe as well.
+    start.current = t.clientX <= EDGE_WIDTH ? null : { x: t.clientX, y: t.clientY }
   }
 
   function onTouchEnd(e) {
@@ -30,7 +34,7 @@ export function useSwipe({ onSwipeLeft, onSwipeRight, threshold = 60 }) {
 // Detects a swipe starting from within `edgeWidth` px of the left
 // screen edge specifically, for a "swipe from the edge to go back"
 // gesture, distinct from swipes that can start anywhere.
-export function useEdgeSwipeBack(onBack, edgeWidth = 24, threshold = 70) {
+export function useEdgeSwipeBack(onBack, edgeWidth = EDGE_WIDTH, threshold = 70) {
   const start = useRef(null)
 
   function onTouchStart(e) {

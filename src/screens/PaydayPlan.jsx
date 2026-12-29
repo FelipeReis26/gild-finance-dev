@@ -7,7 +7,7 @@ import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 // aside (savings, a trip pot, the card payment) and the spending limits, with
 // "Left to plan" updating as amounts change. Saving writes the new amounts to
 // the bills and the category limits, so later periods start from them too.
-export default function PaydayPlan({ onDone }) {
+export default function PaydayPlan({ onDone, onCancel }) {
   const { bills, categories, balances, transactions, payDay, currency, language, updateBill, editCategory, t } = useApp()
   const money = (v, decimals = 0) => formatMoney(language, currency, v, { decimals })
   const periodKey = currentPeriodKey(payDay)
@@ -121,7 +121,7 @@ export default function PaydayPlan({ onDone }) {
           <span>
             <span className="plan-label">{t('planBills')}</span>
             <span className="plan-sub">
-              {tf(language, 'planBillsSub', { n: plan.bills.length })}
+              {plan.bills.length === 1 ? t('dkBillsOne') : tf(language, 'planBillsSub', { n: plan.bills.length })}
               {topBills ? ` · ${topBills}${plan.bills.length > 3 ? ' …' : ''}` : ''}
             </span>
           </span>
@@ -200,9 +200,20 @@ export default function PaydayPlan({ onDone }) {
           <span>{left < 0 ? t('planOver') : t('planLeft')}</span>
           <b>{money(Math.abs(left), 2)}</b>
         </div>
-        <button type="button" className="primary-button" onClick={save} disabled={saving || belowMin.length > 0}>
-          {t('planSave')}
-        </button>
+        {onCancel ? (
+          <div className="btn-pair">
+            <button type="button" className="secondary-button" onClick={onCancel}>
+              {t('cancel')}
+            </button>
+            <button type="button" className="primary-button" onClick={save} disabled={saving || belowMin.length > 0}>
+              {t('save')}
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="primary-button" onClick={save} disabled={saving || belowMin.length > 0}>
+            {t('planSave')}
+          </button>
+        )}
       </div>
     </div>
   )

@@ -39,7 +39,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.9.1'
+const APP_VERSION = '2.10.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -505,6 +505,53 @@ const DEFAULT_ACCOUNTS = [
   // Revolut current account but is still his, so it gets its own figure.
   { id: 'revolut-savings', name: 'Revolut Savings' }
 ]
+
+// The starter set a new person begins with, in their own language. Only
+// onboarding uses this, so nobody's existing names change. A name still
+// counts as the starter one in any of the five languages, so picking a
+// different language before finishing renames it again.
+const STARTER_NAMES = {
+  rent: { en: 'Rent', fr: 'Loyer', 'pt-BR': 'Aluguel', it: 'Affitto', es: 'Alquiler' },
+  'fuel-insurance': { en: 'Fuel & insurance', fr: 'Carburant et assurance', 'pt-BR': 'Combustível e seguro', it: 'Carburante e assicurazione', es: 'Combustible y seguro' },
+  streaming: { en: 'Streaming', fr: 'Streaming', 'pt-BR': 'Streaming', it: 'Streaming', es: 'Streaming' },
+  utilities: { en: 'Utilities', fr: 'Charges', 'pt-BR': 'Contas da casa', it: 'Utenze', es: 'Suministros' },
+  'car-loan': { en: 'Car loan', fr: 'Crédit auto', 'pt-BR': 'Financiamento do carro', it: 'Rata auto', es: 'Préstamo del coche' },
+  savings: { en: 'Savings', fr: 'Épargne', 'pt-BR': 'Poupança', it: 'Risparmi', es: 'Ahorros' },
+  food: { en: 'Food', fr: 'Courses', 'pt-BR': 'Mercado', it: 'Spesa', es: 'Comida' },
+  purchases: { en: 'Purchases', fr: 'Achats', 'pt-BR': 'Compras', it: 'Acquisti', es: 'Compras' },
+  gifts: { en: 'Gifts', fr: 'Cadeaux', 'pt-BR': 'Presentes', it: 'Regali', es: 'Regalos' },
+  holidays: { en: 'Holidays', fr: 'Vacances', 'pt-BR': 'Viagens', it: 'Vacanze', es: 'Vacaciones' },
+  health: { en: 'Health', fr: 'Santé', 'pt-BR': 'Saúde', it: 'Salute', es: 'Salud' },
+  other: { en: 'Other', fr: 'Autre', 'pt-BR': 'Outros', it: 'Altro', es: 'Otros' },
+  wages: { en: 'Wages', fr: 'Salaire', 'pt-BR': 'Salário', it: 'Stipendio', es: 'Salario' },
+  overtime: { en: 'Overtime', fr: 'Heures sup', 'pt-BR': 'Horas extras', it: 'Straordinari', es: 'Horas extra' },
+  'other-income': { en: 'Other income', fr: 'Autres revenus', 'pt-BR': 'Outras receitas', it: 'Altre entrate', es: 'Otros ingresos' }
+}
+const STARTER_ACCOUNT_NAME = { en: 'Current account', fr: 'Compte courant', 'pt-BR': 'Conta corrente', it: 'Conto corrente', es: 'Cuenta corriente' }
+// Older starter names that count as untouched too.
+const STARTER_OLD_NAMES = { other: ['Other / misc'] }
+
+export function starterCategoryName(cat, lang) {
+  const names = STARTER_NAMES[cat?.id]
+  if (!names) return cat?.name
+  const untouched = Object.values(names).includes(cat.name) || (STARTER_OLD_NAMES[cat.id] || []).includes(cat.name)
+  return untouched ? names[lang] || names.en : cat.name
+}
+
+// Onboarding's last step: the starter categories take the chosen language,
+// and the starter accounts (the maker's own banks) become one current account.
+export async function localizeStarterData(lang) {
+  save(KEYS.categories, loadCategoriesRaw().map((c) => ({ ...c, name: starterCategoryName(c, lang) })))
+  const accounts = load(KEYS.accounts, null)
+  const untouched =
+    !accounts ||
+    !accounts.length ||
+    (accounts.length === DEFAULT_ACCOUNTS.length &&
+      accounts.every((a, i) => a.id === DEFAULT_ACCOUNTS[i].id && a.name === DEFAULT_ACCOUNTS[i].name && !a.anchor && !a.role))
+  if (untouched) {
+    save(KEYS.accounts, [{ id: 'main', name: STARTER_ACCOUNT_NAME[lang] || STARTER_ACCOUNT_NAME.en, primary: true, anchor: null }])
+  }
+}
 
 function loadAccountsRaw() {
   const raw = load(KEYS.accounts, null)
@@ -1812,6 +1859,17 @@ export async function removeApplePayPending(ids) {
   return next
 }
 
+// Puts dismissed payments back after Undo, without touching the "last
+// payment" note that a new arrival writes.
+export async function restoreApplePayPending(items) {
+  const list = load(KEYS.applePay, [])
+  const seen = new Set(list.map((p) => p.id))
+  const back = (items || []).filter((p) => !seen.has(p.id))
+  const next = [...list, ...back].sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  save(KEYS.applePay, next)
+  return next
+}
+
 export async function getApplePaySettings() {
   return { cards: {}, ...load(KEYS.applePaySettings, {}) }
 }
@@ -1835,6 +1893,9 @@ export async function setPlanState(periodKey, status, extra = {}) {
   const all = load(KEYS.plans, {})
   all[periodKey] = { ...extra, status, at: new Date().toISOString() }
   save(KEYS.plans, all)
+  // On desktop the Dashboard stays drawn under the plan's dialog, so it
+  // hears about this rather than offering "Plan it" again.
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('gild-plan-state', { detail: periodKey }))
   return all[periodKey]
 }
 
@@ -2135,7 +2196,10 @@ export async function setBalanceGoal(accountId, goal) {
     // A debt's goal is paying it off: target 0 by a date. Remembering where it
     // started lets the ring show how much of it is gone.
     const startValue = account.goal?.startValue ?? (latestEntry(account)?.value || 0)
-    account.goal = { target: 0, by: goal.by, startValue }
+    // The day the goal was set, so its progress can count from the highest
+    // the debt has been since then (goalProgress).
+    const setOn = account.goal?.setOn || (account.goal ? undefined : todayLocal())
+    account.goal = { target: 0, by: goal.by, startValue, ...(setOn ? { setOn } : {}) }
   } else if (goal && goal.target > 0 && validDate) {
     const tripSlug = goal.tripSlug !== undefined ? goal.tripSlug : account.goal?.tripSlug
     account.goal = { target: toCents(goal.target), by: goal.by, ...(tripSlug ? { tripSlug } : {}) }
@@ -2178,7 +2242,31 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
   const neededPerPayday = paydaysLeft > 0 ? Math.ceil(remaining / paydaysLeft) : remaining
   const reached = isDebt ? current <= target : current >= target
   const onTrack = reached || (paydaysLeft > 0 && perPayday * paydaysLeft >= remaining)
-  const start = isDebt ? toCents(account.goal.startValue ?? 0) : 0
+  let start = isDebt ? toCents(account.goal.startValue ?? 0) : 0
+  // A debt can grow after its goal is set. Counted from the old start, the
+  // ring sat at 0% while the pill said On track. It now counts from the
+  // highest the debt has been since the goal was set.
+  let high = null
+  if (isDebt && start > 0 && Array.isArray(account.entries)) {
+    let since
+    if (account.goal.setOn) {
+      since = account.entries.filter((e) => e.date >= account.goal.setOn)
+    } else {
+      // Older goals have no date. The start was the newest figure when the
+      // goal was set, so count from the oldest entry with that figure.
+      const desc = sortedEntries(account)
+      let anchor = -1
+      desc.forEach((e, i) => {
+        if (toCents(e.value) === start) anchor = i
+      })
+      since = anchor === -1 ? [] : desc.slice(0, anchor + 1)
+    }
+    const peak = since.reduce((m, e) => Math.max(m, toCents(e.value)), start)
+    if (peak > start) {
+      start = peak
+      high = fromCents(peak)
+    }
+  }
   const fraction = isDebt
     ? start > 0
       ? Math.min(1, Math.max(0, (start - current) / start))
@@ -2199,6 +2287,7 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
     perPayday: fromCents(perPayday),
     neededPerPayday: fromCents(neededPerPayday),
     hasBill: Boolean(bill),
+    high,
     reached,
     onTrack
   }

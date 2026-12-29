@@ -45,9 +45,8 @@ export default function AddToHomeScreenBanner() {
         left: 0,
         right: 0,
         zIndex: 10,
-        background: 'rgba(24, 27, 33, 0.97)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid var(--glass-border)',
+        background: 'var(--plate-2)',
+        borderBottom: '1px solid var(--rule-soft)',
         padding: '14px 16px',
         paddingTop: 'calc(14px + env(safe-area-inset-top))',
         display: 'flex',
@@ -62,7 +61,7 @@ export default function AddToHomeScreenBanner() {
       <button
         type="button"
         onClick={handleDismiss}
-        aria-label="Dismiss"
+        aria-label={t('dismiss')}
         style={{
           background: 'none',
           border: 'none',

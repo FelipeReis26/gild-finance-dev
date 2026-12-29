@@ -38,7 +38,7 @@ export default function MobileGuard({ onContinue }) {
             {qrUrl && (
               <img
                 src={qrUrl}
-                alt="QR code to open on your phone"
+                alt={t('qrAlt')}
                 style={{ width: 200, height: 200, borderRadius: 12, marginBottom: 20 }}
               />
             )}

@@ -56,6 +56,7 @@ export default function Onboarding({ onDone }) {
     setFinishing(true)
     await db.setCurrency(db.currencyOptions?.find?.((c) => c.code === currencyCode) || { code: currencyCode, symbol: '€' })
     await db.setPayDay(payRule)
+    await db.localizeStarterData(lang)
     for (const c of categories) {
       if (!kept[c.id]) await db.deleteCategory(c.id)
     }
@@ -170,11 +171,13 @@ export default function Onboarding({ onDone }) {
                       <div className="icon-badge" style={{ background: c.tint, borderColor: c.borderTint }}>
                         <i className={`ti ${c.icon}`} style={{ color: c.accent, fontSize: 16 }} aria-hidden="true"></i>
                       </div>
-                      <span className="row-title">{c.name}</span>
+                      <span className="row-title">{db.starterCategoryName(c, lang)}</span>
                     </span>
                     <input
                       type="checkbox"
                       checked={!!kept[c.id]}
+                      // at least one stays, or Add transaction has nothing to pick
+                      disabled={kept[c.id] && Object.values(kept).filter(Boolean).length === 1}
                       onChange={(e) => setKept({ ...kept, [c.id]: e.target.checked })}
                     />
                   </label>

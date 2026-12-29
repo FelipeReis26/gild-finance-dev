@@ -1,9 +1,11 @@
+import SaveBar from '../components/SaveBar.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { todayLocalDate, latestEntry, primaryAccountId, canSplit, splitParts, addShopRule, ruleKey } from '../db.js'
 import { formatMoney, parseAmount, localeFor, tf } from '../i18n.js'
 import { getRate, toHomeCents, parseRate, getFxPrefs, setFxPrefs, currencyChoices, currencyName, currencyFormatter } from '../fx.js'
 import { tripsOn, tripFor, canBeOnTrip } from '../tripSpend.js'
+import { useErrorInView } from '../useErrorInView.js'
 
 // "R$", "US$", "£": the symbol for a currency in the person's language.
 function symbolFor(lang, code) {
@@ -75,6 +77,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
   const [counterAccountId, setCounterAccountId] = useState(prefill?.counterAccountId || '')
   const isTransferCategory = !!categories.find((c) => c.id === categoryId)?.transfer
   const [error, setError] = useState('')
+  const errorRef = useErrorInView(error)
 
   // --- trip -----------------------------------------------------------------
   // undefined follows the dates, '' is off the trip, a slug picks that trip
@@ -560,13 +563,14 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
                   type="button"
                   key={c.id}
                   className={categoryId === c.id ? 'category-chip category-chip-active' : 'category-chip'}
-                  style={categoryId === c.id ? { '--chip-accent': c.accent, '--chip-tint': c.tint } : undefined}
+                  aria-pressed={categoryId === c.id}
                   onClick={() => {
                     setCategoryId(c.id)
                     setError('')
                   }}
                 >
                   <i className={`ti ${c.icon}`} style={{ color: c.accent }} aria-hidden="true"></i> {c.name}
+                  {categoryId === c.id && <i className="ti ti-check chip-tick" aria-hidden="true"></i>}
                 </button>
               ))}
             </div>
@@ -591,7 +595,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
               <option value="">{t('notARepayment')}</option>
               {owedAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} — {formatMoney(language, currency, latestEntry(a)?.value || 0)}
+                  {a.name} · {formatMoney(language, currency, latestEntry(a)?.value || 0)}
                 </option>
               ))}
             </select>
@@ -716,7 +720,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         )}
       </div>
 
-      {error && <p className="error-text" role="alert" style={{ margin: '0 4px' }}>{error}</p>}
+      {error && <p ref={errorRef} className="error-text" role="alert" style={{ margin: '0 4px' }}>{error}</p>}
 
       {dialog ? (
         <div className="dialog-foot">
@@ -749,9 +753,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         </div>
       ) : (
         <>
-          <button type="submit" className="primary-button">
-            {t('saveTransaction')}
-          </button>
+          <SaveBar onCancel={onCancel} submit />
 
           {editingId && onRepeat && (
             <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={logAgain}>

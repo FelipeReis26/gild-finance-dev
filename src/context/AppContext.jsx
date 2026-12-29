@@ -33,6 +33,10 @@ export function AppProvider({ children }) {
   const [summary, setSummary] = useState(null)
   const [currency, setCurrencyState] = useState({ code: 'EUR', symbol: '€' })
   const [language, setLanguageState] = useState('en')
+  // VoiceOver reads the page in the language it's told, so tell it.
+  useEffect(() => {
+    if (language) document.documentElement.lang = language
+  }, [language])
   const [payDay, setPayDayState] = useState(1)
   const [monthTrend, setMonthTrend] = useState([])
   const [cash, setCash] = useState({ enabled: false, openingValue: 0, openingDate: '' })
@@ -110,6 +114,26 @@ export function AppProvider({ children }) {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The iPhone mostly resumes Gild rather than starting it, so on payday it
+  // still showed the period that just ended. Coming back to the front, if
+  // the period has turned over and you were looking at the one that was
+  // current, it moves on with it (a past period you chose stays put).
+  const lastNowKey = useRef(null)
+  useEffect(() => {
+    if (!selectedMonth) return
+    if (lastNowKey.current === null) lastNowKey.current = db.currentPeriodKey(payDay)
+    const onShow = () => {
+      if (document.visibilityState !== 'visible') return
+      const nowKey = db.currentPeriodKey(payDay)
+      if (nowKey === lastNowKey.current) return
+      const wasOnNow = selectedMonth === lastNowKey.current
+      lastNowKey.current = nowKey
+      if (wasOnNow) refresh(nowKey)
+    }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [selectedMonth, payDay, refresh])
 
   // refresh() sets the month along with that month's figures, so the screen
   // never draws the new month with the old month's summary.
@@ -209,36 +233,64 @@ export function AppProvider({ children }) {
   // db call inside one ran twice: Undo restored the transaction twice over,
   // and once a category could auto-adjust a balance it applied the payment
   // twice too.
-  const [undoState, setUndoState] = useState(null) // { tx, links } | null
+  // { items: [{ tx, links } | { pending }], kind: 'transaction' | 'payment' | 'applepay' } | null.
+  // Deletes made while the bar is still up join it, so Undo puts back all
+  // of them, not just the last one. A dismissed Apple Pay payment starts its
+  // own bar rather than joining deleted transactions.
+  const [undoState, setUndoState] = useState(null)
   const undoTimer = useRef(null)
+  const undoItems = useRef([])
+  const undoKind = useRef(null)
+
+  const pushUndo = useCallback((items, kind) => {
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    const group = (k) => (k === 'applepay' ? 'applepay' : 'tx')
+    if (undoKind.current && group(undoKind.current) !== group(kind)) undoItems.current = []
+    undoItems.current = [...undoItems.current, ...items]
+    undoKind.current = kind === 'applepay' ? kind : undoItems.current.length > 1 ? 'transaction' : kind
+    setUndoState({ items: undoItems.current, kind: undoKind.current })
+    undoTimer.current = setTimeout(() => {
+      undoItems.current = []
+      undoKind.current = null
+      setUndoState(null)
+    }, 10000)
+  }, [])
 
   const deleteTransactionWithUndo = useCallback(
-    async (txId) => {
+    async (txId, kind = 'transaction') => {
       const txToDelete = transactions.find((t) => t.id === txId)
       const links = await db.deleteTransaction(txId)
       await refresh()
       if (!txToDelete) return
-      if (undoTimer.current) clearTimeout(undoTimer.current)
-      setUndoState({ tx: txToDelete, links })
-      undoTimer.current = setTimeout(() => setUndoState(null), 6000)
+      pushUndo([{ tx: txToDelete, links }], kind)
     },
-    [refresh, transactions]
+    [refresh, transactions, pushUndo]
   )
 
   const undoDelete = useCallback(async () => {
     if (undoTimer.current) clearTimeout(undoTimer.current)
-    const pending = undoState?.tx
+    const pending = undoItems.current
+    undoItems.current = []
+    undoKind.current = null
     setUndoState(null)
-    if (!pending) return
-    // Put back exactly what the delete took away: the row, any bill it paid,
-    // and the Balances card it moved (a fresh entry, not the removed one).
-    const saved = await db.restoreTransaction(pending, undoState.links)
+    if (!pending.length) return
+    if (pending[0].pending) {
+      setApplePay(await db.restoreApplePayPending(pending.map((i) => i.pending)))
+      return
+    }
+    // Put back exactly what each delete took away: the row, any bill it
+    // paid, and the Balances card it moved (a fresh entry, not the removed
+    // one). Newest first, the reverse of how they went.
+    let saved = null
+    for (const { tx, links } of [...pending].reverse()) saved = await db.restoreTransaction(tx, links)
     await refresh()
-    announceAutoBalance(saved)
-  }, [undoState, refresh, announceAutoBalance])
+    if (pending.length === 1) announceAutoBalance(saved)
+  }, [refresh, announceAutoBalance])
 
   const dismissUndo = useCallback(() => {
     if (undoTimer.current) clearTimeout(undoTimer.current)
+    undoItems.current = []
+    undoKind.current = null
     setUndoState(null)
   }, [])
 
@@ -321,7 +373,7 @@ export function AppProvider({ children }) {
       const period = month || selectedMonth
       const txId = bills.find((b) => b.id === billId)?.payments?.[period]?.transactionId
       if (txId && transactions.some((t) => t.id === txId)) {
-        await deleteTransactionWithUndo(txId)
+        await deleteTransactionWithUndo(txId, 'payment')
         return
       }
       await db.markBillUnpaid(billId, period)
@@ -664,9 +716,15 @@ export function AppProvider({ children }) {
     []
   )
 
-  const dismissApplePay = useCallback(async (ids) => {
-    setApplePay(await db.removeApplePayPending(ids))
-  }, [])
+  const dismissApplePay = useCallback(
+    async (ids) => {
+      const drop = new Set(ids || [])
+      const gone = applePay.filter((p) => drop.has(p.id))
+      setApplePay(await db.removeApplePayPending(ids))
+      if (gone.length) pushUndo(gone.map((p) => ({ pending: p })), 'applepay')
+    },
+    [applePay, pushUndo]
+  )
 
   // On launch (and at most hourly), read Tripsy again if it's connected.
   useEffect(() => {

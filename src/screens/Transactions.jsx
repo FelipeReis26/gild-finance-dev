@@ -6,7 +6,7 @@ import { formatForeign } from '../fx.js'
 import { matchesSearch } from '../search.js'
 import { useDesktop } from '../useDesktop.js'
 import { tripFor } from '../tripSpend.js'
-import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
+import { PageHead, PeriodNav, PhonePeriodRow } from '../components/PeriodNav.jsx'
 
 
 function groupByDay(transactions) {
@@ -23,15 +23,10 @@ function groupByDay(transactions) {
 const PAGE = 60
 
 // One row. Memoised, so a delete or an undo toast redraws only what changed.
-const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, tripTag, tripPrivate, privateLabel, transferTag, splitTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
+const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, tripTag, tripPrivate, privateLabel, transferTag, splitTag, uncategorized, billPayment, onEdit }) {
   return (
-    <div className="row between list-row tx-row" style={{ gap: 8 }}>
-      <button
-        type="button"
-        className="row gap"
-        style={{ flex: 1, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', padding: 0, minWidth: 0 }}
-        onClick={() => onEdit(tx)}
-      >
+    <button type="button" className="row between list-row tx-row" style={{ gap: 8 }} onClick={() => onEdit(tx)}>
+      <span className="row gap" style={{ flex: 1, minWidth: 0 }}>
         <div className="icon-badge" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
           <i className={`ti ${cat?.icon || 'ti-tag'}`} style={{ color: cat?.accent }} aria-hidden="true"></i>
         </div>
@@ -47,15 +42,12 @@ const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, tripTag, tri
             {tripTag && <TripTag label={tripTag} isPrivate={tripPrivate} privateLabel={privateLabel} />}
           </p>
         </div>
-      </button>
+      </span>
       <p className="row-amount" style={{ whiteSpace: 'nowrap', color: tx.type === 'income' ? 'var(--credit)' : 'var(--ink)' }}>
         {tx.type === 'income' ? '+' : '−'}
         {amount}
       </p>
-      <button type="button" className="mini-button" onClick={(e) => onDelete(e, tx.id)} aria-label={deleteLabel}>
-        <i className="ti ti-trash" aria-hidden="true"></i>
-      </button>
-    </div>
+    </button>
   )
 })
 
@@ -285,17 +277,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
           </button>
         </div>
         {scope === 'month' && (
-          <div className="row between">
-            <button type="button" className="mini-button" onClick={() => changeMonth(-1)} aria-label={t('previousMonth')}>
-              <i className="ti ti-chevron-left" aria-hidden="true"></i>
-            </button>
-            <p className="section-title" style={{ margin: 0 }}>
-              {periodLabel}
-            </p>
-            <button type="button" className="mini-button" onClick={() => changeMonth(1)} aria-label={t('nextMonth')}>
-              <i className="ti ti-chevron-right" aria-hidden="true"></i>
-            </button>
-          </div>
+          <PhonePeriodRow />
         )}
       </div>
 
@@ -343,9 +325,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                 splitTag={t('splitTag')}
                 uncategorized={t('uncategorized')}
                 billPayment={t('billPayment')}
-                deleteLabel={t('deleteTransaction')}
                 onEdit={onEdit}
-                onDelete={onDelete}
               />
             ))}
           </div>

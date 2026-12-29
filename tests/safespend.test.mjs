@@ -85,6 +85,23 @@ ok(g.reached && g.onTrack && g.fraction === 1, 'reached')
 
 ok(db.goalProgress({ id: 'x', type: 'savings', entries: [] }, bills, 19) === null, 'no goal, no progress')
 
+// --- a debt that grew after its goal was set ---------------------------------
+// Set at 2,400, went up to 2,600, back down to 2,496: progress counts from the
+// high, not from a start it's still above.
+const card = (goal, entries) => ({ id: 'card', type: 'debt', goal: { target: 0, by: '2027-11-30', startValue: 2400, ...goal }, entries })
+const grew = [
+  { date: '2026-10-01', value: 3000 },
+  { date: '2026-11-01', value: 2400 },
+  { date: '2026-11-20', value: 2600 },
+  { date: '2026-12-20', value: 2496 }
+]
+g = db.goalProgress(card({ setOn: '2026-11-01' }, grew), [], 19, '2026-12-22')
+ok(g.high === 2600 && Math.abs(g.fraction - 104 / 2600) < 1e-9, `counts from the high since the goal (${g.high}, ${g.fraction})`)
+g = db.goalProgress(card({}, grew), [], 19, '2026-12-22')
+ok(g.high === 2600, `an older goal without a date finds the same high (${g.high})`)
+g = db.goalProgress(card({ setOn: '2026-11-01' }, grew.slice(0, 2).concat([{ date: '2026-12-20', value: 2000 }])), [], 19, '2026-12-22')
+ok(g.high === null && Math.abs(g.fraction - 400 / 2400) < 1e-9, `no high when it never went above the start (${g.fraction})`)
+
 // --- stored goal survives a round trip in cents ----------------------------
 await db.importBackup({ schemaVersion: 2, ft_balances: [{ id: 'pot', name: 'Pot', type: 'savings', entries: [{ date: '2026-11-17', value: 8024 }] }] })
 await db.setBalanceGoal('pot', { target: 2800, by: '2027-02-19' })

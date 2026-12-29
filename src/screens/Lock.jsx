@@ -94,6 +94,12 @@ export default function Lock({ onUnlock: openApp }) {
   async function handleUnlock(value = code) {
     if (lockWaitLeft(readLockTries())) return
     const saved = await getPasscode()
+    // Unlock with only part of a PIN typed isn't a wrong try (it used to
+    // count towards the wait). It says how many numbers it needs.
+    if (saved && !isLegacyCode(saved) && value.length < saved.length) {
+      setError(tf(lang, 'pinEnterAll', { n: saved.length }))
+      return
+    }
     if (value === saved) {
       haptic.right()
       onUnlock()

@@ -1,6 +1,22 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.10.0',
+    summary: 'Easier to use everywhere',
+    changes: [
+      'A round gold button on the Dashboard and Activity adds a transaction from wherever you are on the page',
+      'Phone forms keep Cancel and Save together in one bar at the bottom of the screen',
+      'Dashboard, Bills and Activity share one period row, and Back to today brings you home from an older period',
+      'Each screen shows its name in the top bar. An account on the Dashboard is listed once and tapping it shows its sum',
+      'Everything you can tap reacts when pressed. The chosen category has a gold border and a tick',
+      'Activity rows open with a tap and lose the bin. Deleting from the open payment still offers Undo, and several deletes undo together',
+      'A dismissed Apple Pay payment can be undone, and its button is bigger',
+      'Settings say Saved when a limit, an account or pay day saves. Reminders use switches, and changing your password has Cancel',
+      'A debt goal counts progress from the highest the debt has been since the goal was set',
+      'Errors scroll into view, Settings pages open at the top, a new setup starts in your own language and the small labels are a size bigger'
+    ]
+  },
+  {
     version: '2.9.1',
     summary: 'Plainer wording',
     changes: [

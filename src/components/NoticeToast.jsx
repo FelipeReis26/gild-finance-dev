@@ -7,7 +7,7 @@ import { usePresence } from '../usePresence.js'
 // carries the limit warnings: a category past 80% of its limit (with a bar),
 // or over it. There is nothing to undo, so unlike UndoToast it has no action.
 export default function NoticeToast() {
-  const { notice: live, dismissNotice } = useApp()
+  const { notice: live, dismissNotice, t } = useApp()
   // Stays drawn while it slides away.
   const [notice, leaving] = usePresence(live)
 
@@ -36,7 +36,8 @@ export default function NoticeToast() {
       <button
         type="button"
         onClick={dismissNotice}
-        aria-label="Dismiss"
+        className="hit-44"
+        aria-label={t('dismiss')}
         style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: 16, cursor: 'pointer', padding: 4 }}
       >
         <i className="ti ti-x" aria-hidden="true"></i>

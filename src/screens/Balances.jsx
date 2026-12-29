@@ -39,6 +39,7 @@ export default function Balances() {
   // actually moving (a repayment in, a payment out, a savings contribution).
   const [updating, setUpdating] = useState(null)
   const [updateValue, setUpdateValue] = useState('')
+  const [updateError, setUpdateError] = useState('')
   // Money moving is a real transaction, so it is logged as one by default.
   const [alsoLog, setAlsoLog] = useState(true)
   const [moveCategory, setMoveCategory] = useState('')
@@ -97,6 +98,7 @@ export default function Balances() {
   function beginUpdate(account, mode) {
     setUpdating({ id: account.id, mode })
     setUpdateValue('')
+    setUpdateError('')
     setAlsoLog(true)
     setMoveCategory(defaultCategoryFor(account))
   }
@@ -121,7 +123,7 @@ export default function Balances() {
   async function handleAddAccount() {
     const value = amt(openingValue)
     if (!name.trim()) {
-      setError(type === 'owed' ? t('theirName') : t('billName'))
+      setError(type === 'owed' ? t('enterTheirName') : t('enterAName'))
       return
     }
     if (isNaN(value)) {
@@ -137,7 +139,11 @@ export default function Balances() {
 
   async function handleAddEntry(accountId, mode) {
     const entered = amt(updateValue)
-    if (isNaN(entered)) return
+    // Save used to do nothing here, with no word why.
+    if (isNaN(entered)) {
+      setUpdateError(t('enterValidAmount'))
+      return
+    }
     const account = balances.find((a) => a.id === accountId)
     const today = todayLocalDate()
 
@@ -146,7 +152,10 @@ export default function Balances() {
       // should know about (a card balance rises from new spending too).
       await addBalanceEntry(accountId, { date: today, value: entered })
     } else {
-      if (entered <= 0) return
+      if (entered <= 0) {
+        setUpdateError(t('enterValidAmount'))
+        return
+      }
       await addBalanceEntry(accountId, { date: today, value: projectedBalance(account, entered) })
       if (alsoLog) {
         // Owed money coming back is income; paying a debt or putting money
@@ -157,7 +166,7 @@ export default function Balances() {
           amount: entered,
           categoryId: moveCategory || defaultCategoryFor(account),
           date: today,
-          note: `${isIncome ? t('fromRepayment') : t('fromAccountPayment')} — ${account.name}`,
+          note: `${isIncome ? t('fromRepayment') : t('fromAccountPayment')} · ${account.name}`,
           balanceAccountId: accountId,
           ...(isIncome ? { owedAccountId: accountId } : {})
         })
@@ -181,7 +190,7 @@ export default function Balances() {
           <p className="field-label">{type === 'owed' ? t('theirName') : t('billName')}</p>
           <input
             type="text"
-            placeholder={type === 'owed' ? 'Jamie' : 'Car loan'}
+            placeholder={type === 'owed' ? t('owedExample') : t('debtExample')}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -213,7 +222,7 @@ export default function Balances() {
             onChange={(e) => setOpeningValue(e.target.value)}
           />
 
-          {error && <p className="error-text">{error}</p>}
+          {error && <p className="error-text" role="alert">{error}</p>}
 
           <button type="button" className="primary-button" onClick={handleAddAccount}>
             {t('saveAccount')}
@@ -289,6 +298,8 @@ export default function Balances() {
           const prev = previousEntry(a)
           const delta = prev ? latest.value - prev.value : 0
           const improving = a.type === 'savings' ? delta > 0 : delta < 0
+          // no change is neither better nor worse, so it isn't coral
+          const deltaColor = delta === 0 ? undefined : improving ? 'var(--credit)' : 'var(--danger-text)'
           const controls = (
 updating?.id === a.id ? (
                   <>
@@ -308,16 +319,32 @@ updating?.id === a.id ? (
                         autoComplete="off"
                         placeholder="0.00"
                         value={updateValue}
-                        onChange={(e) => setUpdateValue(e.target.value)}
+                        onChange={(e) => {
+                          setUpdateValue(e.target.value)
+                          setUpdateError('')
+                        }}
                         style={{ marginBottom: 0 }}
                       />
                       <button type="button" className="mini-button" style={{ padding: '0 16px' }} onClick={() => handleAddEntry(a.id, updating.mode)}>
                         {t('save')}
                       </button>
-                      <button type="button" className="mini-button" onClick={() => setUpdating(null)}>
+                      <button
+                        type="button"
+                        className="mini-button"
+                        aria-label={t('cancel')}
+                        onClick={() => {
+                          setUpdating(null)
+                          setUpdateError('')
+                        }}
+                      >
                         <i className="ti ti-x" aria-hidden="true"></i>
                       </button>
                     </div>
+                    {updateError && (
+                      <p className="error-text" role="alert" style={{ margin: '8px 0 0' }}>
+                        {updateError}
+                      </p>
+                    )}
                     {updating.mode === 'movement' && (
                       <>
                         <label className="row gap checkbox-row" style={{ margin: '10px 0 0', fontSize: 13 }}>
@@ -387,7 +414,7 @@ updating?.id === a.id ? (
                     </div>
                   </>
                 ) : (
-                  <div className="row gap" style={{ flexWrap: 'wrap' }}>
+                  <div className="bal-grid">
                     <button type="button" className="mini-button" onClick={() => beginUpdate(a, 'movement')}>
                       {a.type === 'owed' ? t('logRepayment') : a.type === 'savings' ? t('addToSavings') : t('logPayment')}
                     </button>
@@ -415,11 +442,10 @@ updating?.id === a.id ? (
                     )}
                     <button
                       type="button"
-                      className="mini-button"
-                      aria-label={t('delete')}
+                      className="mini-button bal-del"
                       onClick={() => window.confirm(t('deleteBalanceConfirm').replace('{name}', a.name)) && removeBalanceAccount(a.id)}
                     >
-                      <i className="ti ti-trash" aria-hidden="true"></i>
+                      <i className="ti ti-trash" aria-hidden="true"></i> {t('delete')}
                     </button>
                   </div>
                 )
@@ -442,7 +468,7 @@ updating?.id === a.id ? (
                 </div>
                 <p className="dk-bal-val">{money(latest.value)}</p>
                 {prev ? (
-                  <p className="row-sub" style={{ color: improving ? 'var(--credit)' : 'var(--danger-text)', margin: 0 }}>
+                  <p className="row-sub" style={{ color: deltaColor, margin: 0 }}>
                     {delta > 0 ? '+' : delta < 0 ? '−' : ''}
                     {money(Math.abs(delta))} {t('sinceLastUpdate')}
                   </p>
@@ -474,7 +500,7 @@ updating?.id === a.id ? (
                   <span className="cat-figures">{money(latest.value)}</span>
                 </div>
                 {prev && (
-                  <p className="row-sub" style={{ color: improving ? 'var(--credit)' : 'var(--danger-text)', margin: '0 0 8px' }}>
+                  <p className="row-sub" style={{ color: deltaColor, margin: '0 0 8px' }}>
                     {delta > 0 ? '+' : delta < 0 ? '−' : ''}
                     {money(Math.abs(delta))} {t('sinceLastUpdate')}
                   </p>

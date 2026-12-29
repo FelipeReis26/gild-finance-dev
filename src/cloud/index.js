@@ -429,20 +429,69 @@ export const cloud = {
         }
       }
     }
-    stop()
-    await clearKey()
-    sync?.reset()
-    dataKey = null
-    localStorage.removeItem(USER_KEY)
-    if (clearLocal) {
-      for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
-      clearWidgets()
-    }
+    await forgetAccount(clearLocal)
     try {
       await client?.auth.signOut()
     } catch {
       // already signed out on the server
     }
     setStatus({ state: 'signedOut', email: null, at: null, error: null })
+  },
+
+  // Delete my account (Settings → Account and sync). Signs in fresh with the
+  // password, and the code when two step sign in is on, because the server
+  // only deletes for a password given in the last 10 minutes (and the code).
+  // Returns { next: 'code' } when the code is still needed. Deleting the
+  // account takes the vault, the records and the two step codes with it.
+  // clearLocal: the website forgets everything; the phone keeps its copy.
+  async deleteAccount(password, code, { clearLocal = false } = {}) {
+    const c = await getClient()
+    const email = status.email || (await c.auth.getSession()).data?.session?.user?.email
+    const { error } = await c.auth.signInWithPassword({ email, password })
+    if (error) throw error
+    if (await needsCode(c)) {
+      if (!code) return { next: 'code' }
+      await verifyCode(c, code)
+    }
+    const { error: gone } = await c.rpc('gild_delete_account')
+    if (gone) throw Object.assign(new Error(gone.message), { code: 'delete_failed', cause: gone })
+    await forgetAccount(clearLocal)
+    try {
+      // the account is gone, so only this device's session is left to clear
+      await c.auth.signOut({ scope: 'local' })
+    } catch {
+      // nothing left to clear
+    }
+    setStatus({ state: 'signedOut', email: null, at: null, error: null })
+    return { next: 'done' }
+  },
+
+  // Cancelled after a wrong code: the fresh sign in hasn't given its code, so
+  // the server won't answer this session until it does. Say so, rather than
+  // showing sync errors.
+  async afterCancelledDelete() {
+    try {
+      const c = await getClient()
+      if (await needsCode(c)) {
+        stop()
+        setStatus({ state: 'locked' })
+      }
+    } catch {
+      // offline: the next launch asks for the code
+    }
+  }
+}
+
+// This device stops being linked to the account: sync stops, the saved key
+// goes, and on the website every ft_ key goes too.
+async function forgetAccount(clearLocal) {
+  stop()
+  await clearKey()
+  sync?.reset()
+  dataKey = null
+  localStorage.removeItem(USER_KEY)
+  if (clearLocal) {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
+    clearWidgets()
   }
 }

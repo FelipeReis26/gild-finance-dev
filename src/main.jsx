@@ -48,7 +48,8 @@ loadDeviceData()
     }
     // On a computer, until you're signed in, Gild suggests opening it on
     // your phone first; "Continue anyway" goes on to sign in.
-    if (isMobileDevice()) return signIn()
+    // straight after deleting the account, go back to sign in, where it says so
+    if (isMobileDevice() || justDeleted()) return signIn()
     const { default: MobileGuard } = await import('./screens/MobileGuard.jsx')
     show(<MobileGuard onContinue={signIn} />)
   })
@@ -57,6 +58,14 @@ loadDeviceData()
     console.error('Gild: starting failed', err)
     hideSplash()
   })
+
+function justDeleted() {
+  try {
+    return sessionStorage.getItem('gild_account_deleted') === '1'
+  } catch {
+    return false
+  }
+}
 
 function isMobileDevice() {
   return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 700

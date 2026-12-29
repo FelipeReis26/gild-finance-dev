@@ -53,7 +53,8 @@ A private pay-period budget tracker. Data lives on the device, with optional end
 - The server only holds ciphertext. A forgotten password can't be recovered by anyone: a reset makes a new password, and the next device that still has the key rewraps it. A device with no key and the wrong vault offers "relock with this device's data".
 - Device-only keys never sync: passcode, add-to-home banner, Tripsy cache and token, Apple Pay inbox, schema version.
 - The website shows the sign-in screen until it's linked. The phone keeps working signed out; sign-in is in Settings → Account and sync.
-- `supabase/schema.sql` is the whole server side (tables, RLS, the `gild_push` function). Run it in the SQL editor on a new project.
+- `supabase/schema.sql` is the server side (tables, RLS, the `gild_push` function), with `two-step.sql` and `delete-account.sql` run after it. Run them in the SQL editor on a new project.
+- Delete my account (Settings → Account and sync) signs in fresh with the password (and the code), then calls `gild_delete_account()`. That function deletes the caller's own `auth.users` row only, and only for a password given in the last 10 minutes (`amr`) plus `aal2` when two step sign in is on. The tables cascade, so the vault and records go with it.
 
 ## Design
 
@@ -67,6 +68,7 @@ Never write copy shaped as a phrase, then a comma, then a tacked on fragment ("M
 
 ## Decisions
 
+- 29 Dec 2026: 2.11.0, Delete my account. Felipe asked for it once the Filly Fruits hub pages promised it. The board is GILD/mocks/delete-account, and he picked the red text Delete button (A) so only the gold button is ever filled. GILD owns this until it moves onto the shared FFL account (kit step 2.11). After that the kit's delete screen can replace it. `supabase/delete-account.sql` must be run in Supabase before the button works.
 - 29 Dec 2026: 2.10.0, the UI and UX audit (report in GILD/ui-ux-audit-2026-12-29.md, mocks in GILD/mocks/ui-audit). Felipe picked all 17 board items: a round add button on the phone Dashboard and Activity, one pinned Cancel and Save bar on phone forms, one period row with Back to today, screen names in the top bar, the Dashboard listing each account once, Saved ticks in Settings, no bin on phone Activity rows, a pinned desktop dialog header, solid toasts, the trip total out of Cinzel, debt goals counted from their high (goal.setOn), Apple Pay dismiss with undo and 11px engraved labels. The non visual fixes went in alongside: sidebar guard and dialog placement on desktop, errors scrolled into view, starter data in the chosen language, several deletes undone together, and plainer copy. Still left: the desktop Running totals pane and English only release notes. The 2px blur on the desktop dialog scrim came off afterwards (Felipe asked).
 - 29 Dec 2026: 2.9.1, the copy rule above (Felipe's, for every app he makes). Every phrase, comma, fragment string in i18n.js (all five languages), the release notes, the Siri intent and widget descriptions and the README were rewritten. Dashes in copy went at the same time, and the real euro amounts in old release notes were taken out.
 

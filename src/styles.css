@@ -2015,6 +2015,18 @@ input[type='date'] {
 .cloud-link { background: none; border: none; padding: 12px 0; min-height: 44px; color: var(--gold); font: 500 14px var(--ui); cursor: pointer; }
 .cloud-link.is-quiet { color: var(--ink-2); }
 .cloud-full { width: 100%; margin-top: 8px; }
+/* Delete my account: a quiet red link well below Sign out, then its card */
+.del-zone { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--rule-soft); }
+.del-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--danger-text); font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; border-radius: 10px; transition: background-color 80ms ease-out; }
+.del-link:active { background: var(--plate-hover); }
+.del-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.secondary-button.danger-outline { color: var(--danger-text); border-color: rgba(219, 114, 100, 0.45); }
+.secondary-button.danger-outline:disabled { opacity: 0.45; cursor: default; }
+.del-backup { width: 100%; margin: 0 0 16px; }
+.del-card input[type='password'] { width: 100%; }
+.del-hint { margin: -6px 0 14px; }
+.status-line { margin: 0 4px; font-size: 13px; line-height: 1.5; color: var(--ink-2); text-align: center; }
+.status-line .ti { color: var(--credit); margin-right: 4px; }
 .cloud-facts { padding-top: 6px; padding-bottom: 6px; }
 .cloud-fact { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--rule-soft); font-size: 14px; }
 .cloud-fact:first-child { border-top: 0; }

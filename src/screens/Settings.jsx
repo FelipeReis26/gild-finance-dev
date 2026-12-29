@@ -21,7 +21,7 @@ import { periodCsv } from '../exportCsv.js'
 import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
 import { useCloudStatus } from '../cloud/useCloud.js'
-import CloudSignIn, { friendlyError } from './CloudSignIn.jsx'
+import CloudSignIn, { friendlyError, DELETED_KEY } from './CloudSignIn.jsx'
 import { useSavedTick, LabelRow } from '../components/SavedTick.jsx'
 
 function BackButton({ onBack, label }) {
@@ -132,7 +132,12 @@ function CloudScreen({ onBack, t }) {
         <>
           <p className="muted" style={{ margin: '0 4px', fontSize: 13 }}>{t('accountAndSyncSub')}</p>
           {/* "Not now" at the upload step signs back out, so say so */}
-          {msg && <p className="row-sub" role="status" style={{ margin: '0 4px', color: 'var(--ink-2)' }}>{msg}</p>}
+          {msg && (
+            <p className="row-sub" role="status" style={{ margin: '0 4px', color: 'var(--ink-2)' }}>
+              {msg === t('deleteDonePhone') && <i className="ti ti-check" style={{ color: 'var(--credit)', marginRight: 4 }} aria-hidden="true"></i>}
+              {msg}
+            </p>
+          )}
           <CloudSignIn
             inline
             onDone={async (r) => {
@@ -213,9 +218,167 @@ function CloudScreen({ onBack, t }) {
           </button>
           <p className="cloud-small" style={{ padding: '0 6px' }}>{t('signOutNote')}</p>
           <p className="cloud-small" style={{ padding: '0 6px' }}>{t('forgotNote')}</p>
+          <DeleteAccountCard
+            t={t}
+            onDeleted={() => {
+              // the website has just forgotten everything, so start again at sign in
+              if (!isNativeApp) {
+                sessionStorage.setItem(DELETED_KEY, '1')
+                window.location.reload()
+                return
+              }
+              setChanging(false)
+              setMsg(t('deleteDonePhone'))
+            }}
+          />
         </>
       )}
     </div>
+  )
+}
+
+// Delete my account: the password again, then the code when two step sign in
+// is on. The server checks both as well. Afterwards the website forgets
+// everything and the phone keeps its copy, the same as signing out.
+function DeleteAccountCard({ t, onDeleted }) {
+  const [step, setStep] = useState(null) // null | 'password' | 'code'
+  const [pw, setPw] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [twoStep, setTwoStep] = useState(null) // null until known
+  // a fresh sign in that hasn't given its code yet leaves this session short
+  const [owesCode, setOwesCode] = useState(false)
+  const cardRef = useRef(null)
+
+  useEffect(() => {
+    if (step) cardRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [step])
+
+  const open = () => {
+    setStep('password')
+    setError('')
+    cloud.twoStepStatus().then((s) => setTwoStep(s.on)).catch(() => setTwoStep(null))
+  }
+  const close = () => {
+    if (owesCode) cloud.afterCancelledDelete()
+    setStep(null)
+    setPw('')
+    setCode('')
+    setError('')
+    setOwesCode(false)
+  }
+  const exportFirst = async () => {
+    try {
+      const data = await exportBackup()
+      await downloadJson(data, `gild-backup-${new Date().toISOString().slice(0, 10)}.json`)
+    } catch {
+      setError(t('backupSaveFailed'))
+    }
+  }
+  const go = async (e) => {
+    e?.preventDefault?.()
+    if (busy || !pw) return
+    // with two step sign in on, the code is asked for before signing in afresh
+    if (step === 'password' && twoStep === true) {
+      setError('')
+      setStep('code')
+      return
+    }
+    if (step === 'code' && code.length < 6) return
+    setBusy(true)
+    setError('')
+    try {
+      const r = await cloud.deleteAccount(pw, step === 'code' ? code : '', { clearLocal: !isNativeApp })
+      if (r?.next === 'code') {
+        setOwesCode(true)
+        setStep('code')
+        return
+      }
+      onDeleted()
+    } catch (err) {
+      const m = String(err?.message || err || '')
+      if (/invalid login credentials/i.test(m)) {
+        setStep('password')
+        setCode('')
+        setError(t('deleteWrongPassword'))
+      } else if (err?.code === 'wrong_code') {
+        setOwesCode(true)
+        setCode('')
+        setError(t('wrongCode'))
+      } else if (/failed to fetch|networkerror|load failed|network request failed/i.test(m)) {
+        setError(t('errCantReach'))
+      } else {
+        setError(t('deleteFailed'))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!step)
+    return (
+      <div className="del-zone">
+        <button type="button" className="del-link" onClick={open}>
+          <i className="ti ti-trash" aria-hidden="true"></i>
+          {t('deleteAccount')}
+        </button>
+        <p className="cloud-small" style={{ padding: '0 6px' }}>{t('deleteAccountNote')}</p>
+      </div>
+    )
+
+  return (
+    <form ref={cardRef} className="card del-card" onSubmit={go} noValidate>
+      {step === 'password' ? (
+        <>
+          <p className="pin-title">{t('deleteTitle')}</p>
+          <p className="pin-sub">{isNativeApp ? t('deleteSubPhone') : t('deleteSubWeb')}</p>
+          {!isNativeApp && (
+            <button type="button" className="secondary-button del-backup" onClick={exportFirst} disabled={busy}>
+              <i className="ti ti-download" aria-hidden="true"></i> {t('exportBackup')}
+            </button>
+          )}
+          <label className="field-label" htmlFor="del-pw">{t('deletePasswordLabel')}</label>
+          <input
+            id="del-pw"
+            type="password"
+            autoComplete="current-password"
+            value={pw}
+            onChange={(e) => {
+              setPw(e.target.value)
+              setError('')
+            }}
+          />
+          <p className="row-sub del-hint">{t('deletePasswordHint')}</p>
+        </>
+      ) : (
+        <>
+          <p className="pin-title">{t('deleteCodeTitle')}</p>
+          <p className="pin-sub">{t('deleteCodeSub')}</p>
+          <label className="field-label">{t('authCode')}</label>
+          <CodeField
+            value={code}
+            onChange={(v) => {
+              setCode(v)
+              setError('')
+            }}
+            label={t('authCode')}
+            autoFocus
+            onEnter={go}
+          />
+          <p className="pin-hint">{t('authCodeHint')}</p>
+        </>
+      )}
+      {error && <p className="error-text" role="alert" style={{ margin: '-4px 0 12px' }}>{error}</p>}
+      <div className="btn-pair">
+        <button type="button" className="secondary-button" onClick={close} disabled={busy}>
+          {t('cancel')}
+        </button>
+        <button type="submit" className="secondary-button danger-outline" disabled={busy || (step === 'password' ? !pw : code.length < 6)}>
+          {busy ? t('working') : t('deleteAccount')}
+        </button>
+      </div>
+    </form>
   )
 }
 
@@ -1840,6 +2003,24 @@ function ExportPeriodCard({ t }) {
   )
 }
 
+// In the iPhone app a download link does nothing, so the file is saved
+// into Gild's folder in the Files app instead (and, for an export, the
+// share sheet opens so it can be sent anywhere).
+async function downloadJson(data, filename, { share = false } = {}) {
+  const text = JSON.stringify(data, null, 2)
+  if (isNativeApp) {
+    await saveBackupFile(filename, text, { share })
+    return
+  }
+  const blob = new Blob([text], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 function DataScreen({ onBack, t }) {
   const { importTransactions, currency, refresh } = useApp()
   const fileRef = useRef(null)
@@ -1848,24 +2029,6 @@ function DataScreen({ onBack, t }) {
   const [importMsg, setImportMsg] = useState('')
   const [restorePreview, setRestorePreview] = useState(null) // { data, summary }
   const [importPreview, setImportPreview] = useState(null) // { list }
-
-  // In the iPhone app a download link does nothing, so the file is saved
-  // into Gild's folder in the Files app instead (and, for an export, the
-  // share sheet opens so it can be sent anywhere).
-  async function downloadJson(data, filename, { share = false } = {}) {
-    const text = JSON.stringify(data, null, 2)
-    if (isNativeApp) {
-      await saveBackupFile(filename, text, { share })
-      return
-    }
-    const blob = new Blob([text], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(url)
-  }
 
   async function handleExport() {
     const data = await exportBackup()

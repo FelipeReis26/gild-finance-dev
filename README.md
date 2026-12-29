@@ -5,18 +5,19 @@ so it runs as a real iOS or Android app.
 
 ## Screens
 
-- Dashboard: safe to spend today (income, minus bills still due, money set
-  aside and spending so far), savings and pay-off goals, top budgets
+- Dashboard: safe to spend today (income less the bills still due, money set
+  aside and spending so far), savings and pay off goals, and top budgets
 - Payday plan: on payday, split the pay across bills, savings and limits
 - Add transaction: expense, income or a move between your own accounts
-- Activity: full transaction list, grouped by day, filterable by category
+- Activity: the full transaction list grouped by day, which you can filter
+  by category
 - Bills: recurring bills, due dates, mark as paid (a transfer bill moves
   money into a savings pot or onto a card)
-- Balances: debts, savings and money owed, with goals
+- Balances: debts, savings and money owed, and the goals for them
 - Subscriptions: repeat charges found in the transactions
 - Scan: read a receipt screenshot on the device, or import a bank
   statement (Bank of Ireland CSV, Revolut CSV or PDF, Avant PDF)
-- Settings: reminders, the Tripsy link, categories and limits, backups
+- Settings: reminders, the Itinerate link, categories and limits, and backups
 
 ## Data
 
@@ -74,9 +75,10 @@ bills paid, last time's category, the bank's closing balance). PDFs are read
 by iOS's own PDFKit in the app (the PdfText plugin in
 `ios/App/App/AppDelegate.swift`) and by pdf.js in a browser.
 
-`src/tripsy.js` reads trip costs from the Tripsy trip planner's feed so a
-savings goal can follow a trip. It only reads; the access key stays on the
-device and is never put in a backup.
+`src/tripsy.js` reads trip costs from the Itinerate trip planner's feed
+(it used to be called Tripsy) so a savings goal can follow a trip.
+`src/tripSpend.js` sends the payments made on a trip back to Itinerate with
+its own sending key. Both keys stay on the device and never go in a backup.
 
 ## Tests
 

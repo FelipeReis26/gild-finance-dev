@@ -319,7 +319,7 @@ struct GildWidget: Widget {
                 .containerBackground(for: .widget) { Color.gildBg }
         }
         .configurationDisplayName("What's left")
-        .description("What's left this pay period, and how long it has to last.")
+        .description("What's left this pay period and how long it has to last.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }

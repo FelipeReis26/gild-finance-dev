@@ -278,7 +278,7 @@ struct LogApplePayIntent: AppIntent {
 @available(iOS 16.0, *)
 struct LogExpenseIntent: AppIntent {
     static var title: LocalizedStringResource = "Log expense in GILD"
-    static var description = IntentDescription("Adds an expense to GILD for you to check, by voice or from the Action Button.")
+    static var description = IntentDescription("Adds an expense to GILD for you to check. Use your voice or the Action Button.")
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Amount", requestValueDialog: "How much was it?") var amount: Double

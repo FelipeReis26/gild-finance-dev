@@ -1,13 +1,21 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.9.1',
+    summary: 'Plainer wording',
+    changes: [
+      'Labels, notes and messages across Gild now read as plain sentences in every language',
+      'The release notes in this list were rewritten the same way'
+    ]
+  },
+  {
     version: '2.9.0',
     summary: 'Trip spending goes to Itinerate',
     changes: [
-      "A payment dated during a trip from Itinerate is on that trip, with a Trip field in Add transaction to take it off or pick between two trips on the same dates",
-      'Activity shows the trip beside each payment on one, with a lock on any kept off Itinerate',
+      "A payment dated during a trip from Itinerate is on that trip. A Trip field in Add transaction can take it off or pick between two trips on the same dates",
+      "Activity shows the trip beside each payment on one, and any payment kept off Itinerate has a lock",
       "The trip screen has Spent on the trip once it starts: the total, the local currency, a day average and each category",
-      'Settings → Itinerate can send trip spending to Itinerate with its own sending key. Only the date, the amount, the currency and the category go, never the note, and any payment can be kept off Itinerate',
+      "Settings → Itinerate can send trip spending to Itinerate with its own sending key. Only the date, the amount, the currency and the category go. The note never goes, and any payment can be kept off Itinerate",
       'Tripsy is now called Itinerate everywhere in Gild. The link and both keys work as before'
     ]
   },
@@ -15,12 +23,12 @@ export const changelog = [
     version: '2.8.0',
     summary: 'A safer lock, a backup for two step sign in, and widgets',
     changes: [
-      'After 5 wrong PINs the lock screen waits 5 minutes before you can try again, then 15 minutes, then an hour. Face ID and Forgot PIN still work while it waits',
+      "After 5 wrong PINs the lock screen waits 5 minutes before you can try again. After that it waits 15 minutes and then an hour. Face ID and Forgot PIN still work while it waits",
       'Lock again in Security: every time you come back (with 10 seconds of grace), after 1 minute or after 5 minutes. Every time is the new default, and locking again keeps your place in the app',
       'Setting up two step sign in asks you to copy and save the key too, so a new phone can get the same codes. You can add a second authenticator, and a code from any of them works',
       'A wrong PIN turns the dots coral and shakes them, and on the iPhone each number gives a light tap',
       'Cinzel and Hanken Grotesk now come with Gild, so they show with no signal and nothing loads from Google',
-      'Home Screen and Lock Screen widgets with what\'s left this pay period, with a switch to hide the figures while the phone is locked. They turn on once the iPhone app can be signed for them'
+      "Home Screen and Lock Screen widgets show what's left this pay period, and a switch hides the figures while the phone is locked. They turn on once the iPhone app can be signed for them"
     ]
   },
   {
@@ -29,17 +37,17 @@ export const changelog = [
     changes: [
       'Forgot PIN on the lock screen: sign in to your Gild account again with your password, and the code from your authenticator app if two step sign in is on, then pick a new PIN',
       'Two step sign in in Security: scan a QR code with an authenticator app, and signing in to your Gild account then asks for its 6 number code too',
-      'A new PIN is exactly 6 numbers, with 6 dots so it\'s clear how many to type. A PIN set before still works with its own number of dots',
-      'Opening Gild starts from the gold diamond, winds a watch ring in around it and settles GILD underneath, then eases into your dashboard. About a second longer than before, and just a fade with Reduce Motion',
-      'On a device with no Gild account, Forgot PIN offers to clear Gild on that device, after a second check'
+      "A new PIN is exactly 6 numbers and shows 6 dots so it's clear how many to type. A PIN set before still works with its own number of dots",
+      "Opening Gild starts from the gold diamond, winds a watch ring in around it and settles GILD underneath, then eases into your dashboard. It takes about a second longer than before, and with Reduce Motion it's just a fade",
+      "On a device with no Gild account, Forgot PIN offers to clear Gild on that device once you confirm a second time"
     ]
   },
   {
     version: '2.6.1',
     summary: 'A clearer PIN',
     changes: [
-      'The passcode is now called a PIN, and it\'s numbers only, 4 to 8 of them. Letters and anything else typed or pasted are dropped',
-      'Each PIN field is a row of dots that fill in gold as you type, four to start and one more for each number past four, with "4 to 8 numbers" under New PIN',
+      "The passcode is now called a PIN, and it's 4 to 8 numbers only. Letters and anything else typed or pasted are dropped",
+      "Each PIN field is a row of dots that fill in gold as you type. It starts with four and adds one for each number past four, and New PIN says \"4 to 8 numbers\" under it",
       'The lock screen uses the same dots under "Enter your PIN" and opens as soon as the right PIN is typed. Face ID still comes up first when it\'s on',
       'A passcode set before with letters in it still works, and can be changed to a PIN from Security'
     ]
@@ -48,14 +56,14 @@ export const changelog = [
     version: '2.6.0',
     summary: 'Other currencies, splits, shop rules and Face ID',
     changes: [
-      'A payment can be in another currency, like reais in Brazil. Gild gets that day\'s rate, saves the euro figure and keeps what you paid next to it. The rate can be typed in by hand, and a bank statement later puts in the bank\'s own figure',
-      'A payment can be split across categories, like one shop that was half food and half household',
+      "A payment can be in another currency such as reais in Brazil. Gild gets that day's rate, saves the euro figure and keeps what you paid next to it. The rate can be typed in by hand, and a bank statement later puts in the bank's own figure",
+      "A payment can be split across categories. One shop might be half food and half household",
       'Log again repeats a payment for today in one tap',
       'Bills shows repeat charges that aren\'t bills yet, and adds one as a bill already paid for this month',
       'Shop rules in Settings: when a payment\'s name has these words, Gild files it under that category. Changing a payment\'s category offers to make one',
       'Data & backup can save any pay period as a spreadsheet',
       'When a new pay period starts, a review of the last one shows what came in, what went out, how the budgets did and the biggest spends',
-      'The iPhone app can unlock with Face ID, with the passcode still there if Face ID doesn\'t work',
+      "The iPhone app can unlock with Face ID, and the passcode is still there if Face ID doesn't work",
       'On a desktop with Insights closed, the trend chart stays a normal height with each period\'s figures under it, and dialogs no longer slide under the sidebar on a smaller window',
       'Small tags are easier to read'
     ]
@@ -67,7 +75,7 @@ export const changelog = [
       'A bill can be set to "The amount changes each time". Mark paid then asks what you actually paid, and the bill shows it with how far it was from the usual amount',
       'A paid bill can be corrected afterwards: open it and change what was paid this period. A savings transfer moves its Balances card by the new figure',
       'Overdue sits on the date line, so a long bill name keeps its own line',
-      'Categories can be renamed and given a new icon from Settings, keeping their transactions, budget and links',
+      "Categories can be renamed and given a new icon from Settings, and they keep their transactions, budget and links",
       'Log expense in GILD works from Siri, the Action Button and Shortcuts. It asks how much and what for, and waits on the dashboard to be checked like Apple Pay',
       'In a browser, back from a Settings screen returns to the Settings list'
     ]
@@ -94,7 +102,7 @@ export const changelog = [
     changes: [
       'The dial now shows what is free until payday: what is in your spending accounts and cash, less the bills and transfers still due. Money kept from before payday counts, so saving no longer looks like spending',
       'Each account has a role (spending, savings pot or card), and a bank balance older than three days gets a prompt above the dial',
-      'Money in under a spending category, like a refund or someone paying their share, comes off that category instead of counting as income',
+      'A refund or someone paying their share under a spending category now comes off that category instead of counting as income',
       'Revolut PDF statements can be imported, and statement imports set the account balance from the closing figure',
       'Two payments of the same amount at different shops are no longer taken for one, and a bill ticked as paid a few days late matches the bank row instead of being imported again'
     ]
@@ -103,54 +111,54 @@ export const changelog = [
     version: '2.2.0',
     summary: 'The iPhone app, safe to spend, goals and statement import',
     changes: [
-      'Gild is an iPhone app now, with the data kept in the app\'s own storage so iOS can\'t clear it, backups saved to Files, and reminders as phone notifications',
-      'Safe to spend: today\'s allowance on the dial, with income, bills due, money set aside and spending behind it',
-      'Savings goals and pay off goals for debts, shown as rings on the Dashboard',
-      'A Subscriptions screen that finds repeat charges in your transactions, with monthly and yearly totals, and flags any that are late or have stopped',
-      'Limit warnings at 80% and over, and a payday plan with income, bills, money set aside and limits on one screen, including limits for just one pay period',
+      "Gild is an iPhone app now. Your data is kept in the app's own storage so iOS can't clear it, backups are saved to Files and reminders come as phone notifications",
+      "Safe to spend puts today's allowance on the dial. It's worked out from your income, the bills due, the money set aside and your spending",
+      "Savings goals and pay off goals for debts show as rings on the Dashboard",
+      "A Subscriptions screen finds repeat charges in your transactions. It shows monthly and yearly totals and flags any that are late or have stopped",
+      "Limits warn you at 80% and when you go over. A payday plan puts income, bills, money set aside and limits on one screen, and a limit can be set for just one pay period",
       'Import statements from Bank of Ireland, Revolut and Avant. Rows already in Gild are skipped, shops are filed like last time, bills are marked paid, and the bank\'s balance is checked before anything is added',
       'Apple Pay payments can come in through a Shortcuts automation and wait on the Dashboard until you check them',
-      'Card spending is counted once, not again when the bill that pays the card off comes round'
+      "Card spending is counted once and not again when the bill that pays the card off comes round"
     ]
   },
   {
     version: '2.1.0',
     summary: 'New look, calmer and more honest dashboard, and a slide-out menu',
     changes: [
-      'Balances are now tracked per account. The current account, Revolut and Revolut Savings each keep their own figure and reconcile against their own statement — one combined number across two banks could never match either. Pick the account when you add a transaction, and for a move between your own accounts, where it went',
-      'A top-up from the current account to Revolut now takes the money out of one and puts it into the other, from a single entry, so neither account is ever out by the amount you moved',
-      'Fixed reconciling against your bank leaving the balance off by whatever you had already logged that day — it now lands exactly on the figure you enter',
-      'The dashboard now breaks down income as well as spending. Under Insights there are two dials: where the money went, and where it came from — same instrument, same reading, so you can see at a glance that a month was carried by wages rather than by a repayment landing',
-      'Any category can now be excluded from spending totals with a tick box. Its transactions still show in Activity exactly as before — they just stop counting toward Spent, Income, the budget figure, the category breakdown and the trend chart. Turned on for Transfers, so topping up Revolut no longer reads as €5,938 of spending, and available for anything else that is not really yours to spend (reimbursements, expenses someone pays back)',
+      "Balances are now tracked per account. The current account, Revolut and Revolut Savings each keep their own figure and reconcile against their own statement, because one combined number across two banks could never match either. Pick the account when you add a transaction, and for a move between your own accounts pick where it went",
+      "A top up from the current account to Revolut now takes the money out of one and puts it into the other from a single entry, so neither account is ever out by the amount you moved",
+      'Fixed reconciling against your bank leaving the balance off by whatever you had already logged that day. It now lands exactly on the figure you enter',
+      "The dashboard now breaks down income as well as spending. Under Insights there are two dials, one for where the money went and one for where it came from. They read the same way, so you can see at a glance that a month was carried by wages rather than by a repayment landing",
+      "Any category can now be kept out of spending totals with a tick box. Its transactions still show in Activity exactly as before. They just stop counting toward Spent, Income, the budget figure, the category breakdown and the trend chart. It's on for Transfers, so topping up Revolut no longer reads as spending. You can also use it for reimbursements, expenses someone pays back and anything else that isn't really yours to spend",
       'A category can now be linked to a debt account, so expenses filed under it pay that debt down by themselves. Set it once in Settings → Categories (only debt accounts can be linked), and from then on logging, say, the monthly instalment on a TV payment plan brings the balance down without a second trip to Balances. A short confirmation tells you what changed, and deleting or editing the transaction puts the balance back',
-      'Bills can be edited: tap a bill to change its name, amount, due day or category, the same way you tap a transaction to edit it. Payment history is kept, and a period you already marked paid is left exactly as it was — only the next payment uses the new figure',
+      "Bills can be edited. Tap a bill to change its name, amount, due day or category, the same way you tap a transaction to edit it. Payment history is kept, and a period you already marked paid is left exactly as it was. Only the next payment uses the new figure",
       'Fixed Undo after deleting a transaction restoring it twice over',
-      'Filing a transaction under a transfer category now marks it as a transfer automatically, and those categories no longer appear in the spending breakdown — a category meaning "this is not spending" can never show a spend figure',
-      'Transactions can now be marked as a transfer — money moving between your own accounts, like topping up Revolut from your current account or putting money into a savings pot. Transfers show in Activity with a "transfer" tag so your records stay complete and reconcile against a bank statement, but they are never counted as spending or income. Without this, importing bank data double-counts: your current account shows €260 leaving as a top-up and Revolut shows the €258.07 purchase that same money paid for',
-      'New: an optional cash balance. Tell the app what your account said on a given date and it keeps a running figure from every transaction you log after that. Because it is only as good as your logging, there is a Reconcile step: enter what your bank actually says, see exactly how much is unaccounted for, and re-anchor to the true figure. Off by default, and switching it off changes nothing else',
-      'A whole new look: a watch-dial face in black and gold — the pay period reads as a power reserve of day ticks, and your top budgets as small dials',
+      "Filing a transaction under a transfer category now marks it as a transfer automatically, and those categories no longer appear in the spending breakdown. A category that means \"this is not spending\" can never show a spend figure",
+      "Transactions can now be marked as a transfer when money moves between your own accounts. Topping up Revolut from your current account and putting money into a savings pot are both transfers. Transfers show in Activity with a \"transfer\" tag so your records stay complete and reconcile against a bank statement, but they are never counted as spending or income. Without this, importing bank data counts the same money twice: your current account shows the top up leaving and Revolut shows the purchase that money paid for",
+      "There's a new optional cash balance. Tell the app what your account said on a given date and it keeps a running figure from every transaction you log after that. Because it's only as good as your logging, there's a Reconcile step where you enter what your bank actually says, see exactly how much is unaccounted for and set the true figure again. It's off by default, and switching it off changes nothing else",
+      "A whole new look with a watch dial face in black and gold. The pay period reads as a power reserve of day ticks, and your top budgets show as small dials",
       'Pay day can now follow a weekday rule: a fixed day of the month, the last chosen weekday (e.g. the last Friday), or the last working day of the month',
-      'The diamond app icon returns, redrawn in gold line-work to match the new look, along with matching launch screens',
+      "The diamond app icon is back and redrawn in gold line work to match the new look, and the launch screens match it too",
       'Scanning is now much better at reading receipts: it recognises well-known shops by name (Tesco, Lidl, Circle K, Boots and many more) and files them correctly, picks the real total instead of the biggest number on the page, understands thousands separators, uses the date printed on the receipt, and no longer mistakes loyalty-card marketing text for the shop name',
-      'Scanning also learns your own filing habits — but only when there is real evidence, so it will not guess wildly',
-      'Photos of receipts are now cleaned up before reading (converted to grey with the contrast stretched, and small images enlarged), which makes a big difference on coloured thermal paper, glare and faint print — and if a first read finds no figures at all, it automatically tries again reading the page as a single column',
-      'The app now remembers which category you file each shop under: correct it once and the next receipt from that shop is already right, marked "remembered"',
-      'A receipt that was read poorly is now flagged "unclear scan — check" instead of quietly presenting shaky figures',
+      "Scanning also learns your own filing habits. It only does that when there is real evidence, so it won't guess wildly",
+      "Photos of receipts are now cleaned up before reading. They're turned grey with the contrast stretched and small images are enlarged, which makes a big difference on coloured thermal paper, glare and faint print. If a first read finds no figures at all, it tries again reading the page as a single column",
+      "The app now remembers which category you file each shop under. Correct it once and the next receipt from that shop is already right and marked \"remembered\"",
+      'A receipt that was read poorly is now flagged as unclear instead of quietly presenting shaky figures',
       'Receipt reading was tested against 120 simulated photos (skewed, blurred, faded, coloured paper, glare, noise, low resolution, heavy compression) plus 20 real receipt photographs from several countries, and the failures that testing exposed were fixed: the shop name is no longer taken from a slogan ("everyday low prices"), a column header, an address, or an item line, and dates printed on older receipts are now accepted',
       'You can jump straight to Scan from the Add transaction screen',
       'The Add bill screen now matches the Add transaction screen: the amount is set in large figures, the category is picked from tappable chips instead of a dropdown, and errors clear as you fix them',
       'The app now installs to your home screen as "GILD" rather than "Finance Tracker"',
       'Backups are tagged with the correct app version again, and the last two English-only button labels are translated',
-      'Version history is now a list you can tap open, instead of every release printed out in full',
+      "Version history is now a list you can tap open instead of every release printed out in full",
       'Balances accounts now separate money moving from a simple balance reading. "Log payment" on a debt takes the amount paid, brings the balance down and records an expense; "Add to savings" takes the amount added, puts the balance up and records an expense; "Log repayment" on money owed to you takes the amount repaid, brings it down and records income. "Update balance" is still there for when you just want to enter the new figure (a card balance rises from new spending too), and that never creates a transaction',
-      'Each of those movements lets you pick the category it lands in, defaulting sensibly (an account called "Car loan" finds the matching category, savings default to Savings), and you can untick logging the transaction if you already entered it by hand',
+      "Each of those movements lets you pick the category it lands in. It starts with a sensible one (an account called \"Car loan\" finds the matching category and savings start on Savings), and you can untick logging the transaction if you already entered it by hand",
       'Fixed the backup preview showing English text in other languages, and no longer says a file will be "converted automatically" while also saying it contains no usable data',
-      'When someone pays you back, you can now mark that income as a repayment against an "owed to you" account — the money is logged and what they still owe comes down in one step, with a preview of the new balance before you save',
+      "When someone pays you back, you can now mark that income as a repayment against an \"owed to you\" account. The money is logged and what they still owe comes down in one step, and you see a preview of the new balance before you save",
       'Scan several receipts at once: pick as many screenshots as you like, review them all in one list, drop any you do not want, and save them together. Likely duplicates of things you already have are flagged',
       'The dashboard now leads with how much is left to spend this pay period and how many days it has to last, instead of a "% of budget used" figure that could read over 100% just because a big unbudgeted expense like rent had landed',
       'A pace bar shows how fast money is going against how far through the period you are, so overspending is visible before the period ends',
       'Consistent colours throughout: mint always means money in, apricot money out, and the alert colour is reserved for genuinely over-budget',
-      'Navigation lives in a slide-out menu behind the top-left button, with every screen one tap away',
+      "Navigation lives in a slide out menu behind the top left button, so every screen is one tap away",
       'The trend chart and category breakdown now live under an "Insights" section, and categories with no activity are tucked behind a "Show unused" toggle, so the first thing you see stays glanceable',
       'Amounts and month names now follow your chosen language properly (correct thousands separators and localised months), and month-over-month figures are shown plainly rather than as an alarming percentage'
     ]
@@ -159,13 +167,13 @@ export const changelog = [
     version: '2.0.0',
     summary: 'Data integrity hardening and weekend-aware pay periods',
     changes: [
-      'Money is now stored as integer cents internally instead of decimal floats, preventing rounding drift when summing many transactions',
-      'Deleting a category now archives it instead of erasing it — old transactions keep showing its name and icon correctly, and it can be restored',
+      "Money is now stored as whole cents internally instead of decimal floats, which prevents rounding drift when summing many transactions",
+      "Deleting a category now archives it instead of erasing it. Old transactions keep showing its name and icon correctly, and it can be restored",
       'Deleting a transaction now shows an "Undo" toast for a few seconds instead of a confirmation prompt',
       'Backups are now tagged with a schema version, export date, and app version',
       'Restoring a backup shows a preview of what it contains before anything is replaced, and automatically downloads a safety copy of current data first',
       'Bulk transaction import now flags likely duplicates (same date, amount, and note) so they can be skipped or deliberately kept',
-      'A pay day that falls on a weekend is now treated as landing on the nearest working day before it, matching how salary payments actually settle'
+      "A pay day that falls on a weekend is now treated as landing on the nearest working day before it, which matches how salary payments actually settle"
     ]
   },
   {
@@ -175,7 +183,7 @@ export const changelog = [
       'A first-run setup wizard now walks new installs through language, currency, pay day, which categories to keep, and an optional first income entry',
       'Swipe left or right on the dashboard to move between periods',
       'Tap a bar in the trend chart to jump straight to that period',
-      'Added a proper edge-swipe-back gesture to return to the previous screen, including stepping back one level inside Settings',
+      "Added a proper edge swipe back gesture to return to the previous screen. It also steps back one level inside Settings",
       'The trend chart now shows income and spending as separate bars over the last 3 months instead of one 6-month expense-only bar',
       'Fixed a duplicated category filter indicator on the Activity screen'
     ]
@@ -184,7 +192,7 @@ export const changelog = [
     version: '1.5.0',
     summary: 'Pay periods instead of calendar months',
     changes: [
-      'Added a configurable pay day in Settings — the whole app now reorganizes around a real salary cycle (e.g. the 19th to the 18th) instead of the 1st to the end of the calendar month',
+      'Added a configurable pay day in Settings. The whole app now reorganizes around a real salary cycle (e.g. the 19th to the 18th) instead of the 1st to the end of the calendar month',
       'Bills correctly account for a due day that falls on the other side of payday within a period'
     ]
   },
@@ -192,9 +200,9 @@ export const changelog = [
     version: '1.4.0',
     summary: 'Visual fixes and a new app icon',
     changes: [
-      'New diamond app icon, replacing the original gold monogram',
+      "A new diamond app icon replaces the original gold monogram",
       'Added an "Add to Home Screen" reminder for anyone opening the app in a browser instead of the installed version',
-      'Fixed the budget gauge freezing at 100% — it now shows the real number and turns red when over budget',
+      'Fixed the budget gauge freezing at 100%. It now shows the real number and turns red when over budget',
       'Fixed input fields zooming in unexpectedly on iOS by correcting their font size',
       'Restored the category breakdown donut chart, which had been dropped by mistake during an earlier rewrite',
       'Choosing "Import transactions now" during setup now goes straight to the import screen instead of the general Settings menu',
@@ -208,7 +216,7 @@ export const changelog = [
       'Added search by note across all transactions',
       'Added an optional passcode lock',
       'Categories can now roll over unused budget into the next month',
-      'The dashboard now shows a spending trend versus last month per category, plus a 6-month chart',
+      "The dashboard now shows a spending trend against last month for each category and a 6 month chart",
       'Fixed bills due near the end of the month breaking in shorter months like February',
       'Prepared the project for automatic deploys from GitHub'
     ]
@@ -229,7 +237,7 @@ export const changelog = [
     summary: 'Recurring bills and a cleaner nav bar',
     changes: [
       'Replaced the bottom tab bar with a floating hamburger menu',
-      'Bills are now genuinely recurring — a due day each month with paid status tracked per month, instead of one-off entries',
+      "Bills now genuinely repeat. Each one has a due day every month and its paid status is tracked per month instead of being a one off entry",
       'Added a third Balances account type for money other people owe you',
       'Fixed a same-day balance update sorting bug that could show the wrong figure as the latest value',
       'Fixed the date input field rendering as an odd oversized pill on iOS'
@@ -239,9 +247,9 @@ export const changelog = [
     version: '1.0.0',
     summary: 'Real screenshot recognition, bug fixes, and a self-hosted icon font',
     changes: [
-      'Screenshot scanning now reads real text on your device (tesseract.js), no more placeholder result',
+      "Screenshot scanning now reads real text on your device with tesseract.js instead of a placeholder result",
       'Fixed the month-forward navigation bug caused by a timezone edge case',
-      'Bill payments can now be undone, removing the linked transaction too',
+      "Bill payments can now be undone, and that removes the linked transaction too",
       'Transactions can be deleted directly from the Activity list',
       'Icon font is now self-hosted instead of pulled from an external CDN'
     ]
@@ -278,7 +286,7 @@ export const changelog = [
   },
   {
     version: '0.6.0',
-    summary: 'Dark, gold-accented redesign',
+    summary: 'A dark redesign with gold accents',
     changes: [
       'Replaced the flat dashboard with a circular progress gauge',
       'Introduced the dark charcoal and gold visual identity'
@@ -298,7 +306,7 @@ export const changelog = [
     summary: 'First working version',
     changes: [
       'Dashboard, add transaction, activity list, bills, and screenshot scan screens',
-      'Local on-device storage, no account or server required'
+      "Data is stored locally on the device, and no account or server is needed"
     ]
   }
 ]

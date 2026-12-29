@@ -2659,7 +2659,6 @@ html.dk-locked {
   position: absolute;
   inset: 0;
   background: rgba(4, 6, 8, 0.66);
-  backdrop-filter: blur(2px);
   animation: dk-fade 0.16s ease-out;
 }
 .dk-dialog {

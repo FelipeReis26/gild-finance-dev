@@ -1,6 +1,11 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.10.1',
+    summary: 'No blur behind desktop dialogs',
+    changes: ['The dimmed background behind a desktop dialog no longer blurs the page under it']
+  },
+  {
     version: '2.10.0',
     summary: 'Easier to use everywhere',
     changes: [

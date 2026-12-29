@@ -2,8 +2,15 @@
 // from the Tripsy trip planner, so a trip's savings goal follows the real
 // numbers. Read-only: Gild never sends anything to Tripsy. The access key is
 // kept on this device only (not in backups, not in the code).
-export const TRIPSY_URL = 'https://tripsyapp.vercel.app/api/trips-summary'
-export const TRIPSY_TRIP_URL = (slug) => `https://tripsyapp.vercel.app/trips/${encodeURIComponent(slug)}.html`
+// Itinerate (it was called Tripsy) moved from tripsyapp.vercel.app on 29 Dec 2026.
+export const TRIPSY_BASE = 'https://itinerateapp.vercel.app'
+export const TRIPSY_URL = `${TRIPSY_BASE}/api/trips-summary`
+export const TRIPSY_TRIP_URL = (slug) => `${TRIPSY_BASE}/trips/${encodeURIComponent(slug)}.html`
+// Trip links saved before the move (in the cached feed) point at the old host.
+export function tripLink(url, slug) {
+  if (typeof url !== 'string' || !url) return TRIPSY_TRIP_URL(slug)
+  return url.replace(/^https:\/\/tripsyapp\.vercel\.app(?=\/|$)/, TRIPSY_BASE)
+}
 const TOKEN_KEY = 'ft_tripsy_token' // ft_ so the device copy keeps it; not a backup key
 const MAX_AGE_MS = 60 * 60 * 1000
 
@@ -31,7 +38,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
 // Checks the feed's shape and keeps only what Gild uses.
 export function normaliseFeed(json) {
-  if (!json || json.version !== 1 || !Array.isArray(json.trips)) throw new TripsyError('format', 'Unexpected Tripsy feed')
+  if (!json || json.version !== 1 || !Array.isArray(json.trips)) throw new TripsyError('format', 'Unexpected Itinerate feed')
   return json.trips
     .filter((t) => t && typeof t.slug === 'string')
     .map((t) => ({
@@ -41,7 +48,7 @@ export function normaliseFeed(json) {
       start: t.start || null,
       end: t.end || null,
       currency: t.currency || 'EUR',
-      url: typeof t.url === 'string' ? t.url : null,
+      url: typeof t.url === 'string' ? tripLink(t.url, t.slug) : null,
       split: num(t.split) ?? 1,
       paid: num(t.paid) ?? 0,
       paidItems: Array.isArray(t.paidItems) ? t.paidItems.map((p) => ({ label: String(p.label || ''), amount: num(p.amount) ?? 0 })) : [],

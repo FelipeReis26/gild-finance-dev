@@ -39,7 +39,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.8.0'
+const APP_VERSION = '2.9.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -2565,7 +2565,10 @@ export async function saveSplit(anchorId, base, parts) {
     accountId: base.accountId,
     ...(anchor?.bankNote ? { bankNote: anchor.bankNote } : {}),
     ...(anchor?.source ? { source: anchor.source } : {}),
-    ...(anchor?.cardName ? { cardName: anchor.cardName } : {})
+    ...(anchor?.cardName ? { cardName: anchor.cardName } : {}),
+    // the trip goes with every part (see tripSpend.js)
+    ...('trip' in base ? { trip: base.trip, tripPrivate: !!base.tripPrivate } : anchor?.trip !== undefined ? { trip: anchor.trip } : {}),
+    ...(!('trip' in base) && anchor?.tripPrivate ? { tripPrivate: true } : {})
   }
   const keep = new Set(parts.filter((p) => p.id).map((p) => p.id))
   for (const gid of groupIds) if (!keep.has(gid)) await deleteTransaction(gid)

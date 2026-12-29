@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext.jsx'
 import { todayLocalDate, latestEntry, primaryAccountId, canSplit, splitParts, addShopRule, ruleKey } from '../db.js'
 import { formatMoney, parseAmount, localeFor, tf } from '../i18n.js'
 import { getRate, toHomeCents, parseRate, getFxPrefs, setFxPrefs, currencyChoices, currencyName, currencyFormatter } from '../fx.js'
+import { tripsOn, tripFor, canBeOnTrip } from '../tripSpend.js'
 
 // "R$", "US$", "£": the symbol for a currency in the person's language.
 function symbolFor(lang, code) {
@@ -33,6 +34,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     saveSplit,
     unsplitTransaction,
     accounts,
+    tripsy,
+    tripSend,
     t
   } = useApp()
   const home = currency?.code || 'EUR'
@@ -72,6 +75,11 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
   const [counterAccountId, setCounterAccountId] = useState(prefill?.counterAccountId || '')
   const isTransferCategory = !!categories.find((c) => c.id === categoryId)?.transfer
   const [error, setError] = useState('')
+
+  // --- trip -----------------------------------------------------------------
+  // undefined follows the dates, '' is off the trip, a slug picks that trip
+  const [trip, setTrip] = useState(prefill?.trip)
+  const [tripPrivate, setTripPrivate] = useState(!!prefill?.tripPrivate)
 
   // --- another currency -------------------------------------------------
   const [cur, setCur] = useState(startFx?.currency || prefill?._fxCurrency || home)
@@ -188,6 +196,24 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type, categories])
 
+  const trips = tripsy?.trips || []
+  const tripDraft = {
+    type,
+    date,
+    categoryId: split ? split[0]?.categoryId : categoryId,
+    source: prefill?.source,
+    autoBalanceAccountId: prefill?.autoBalanceAccountId,
+    transfer: isTransferCategory || undefined
+  }
+  const runningTrips = tripsOn(date, trips)
+  const showTrip = runningTrips.length > 0 && canBeOnTrip(tripDraft, categories)
+  const onTrip = showTrip ? tripFor({ ...tripDraft, trip }, trips, categories) : null
+  const tripFields = showTrip ? { trip, tripPrivate: !!onTrip && tripPrivate } : {}
+  const tripRange = (tr) => {
+    const d = (iso, opts) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), opts)
+    return tf(language, 'tripDates', { from: d(tr.start, { day: 'numeric', month: 'short' }), to: d(tr.end || tr.start, { day: 'numeric', month: 'short' }) })
+  }
+
   // Enter pressed twice, or a double tap, saves once.
   const busy = useRef(false)
   async function handleSave() {
@@ -242,7 +268,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
       if (foreign) setFxPrefs({ last: cur, lastAccount: accountId })
       await saveSplit(
         editingId || null,
-        { type, date, note, accountId, ...(fx ? { fx } : {}) },
+        { type, date, note, accountId, ...(fx ? { fx } : {}), ...tripFields },
         split.map((p, i) => ({ ...(p.id ? { id: p.id } : {}), categoryId: p.categoryId, amount: partCents[i] / 100 }))
       )
       onDone?.()
@@ -258,9 +284,9 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     const repaid = type === 'income' && repaymentId ? owedAccounts.find((a) => a.id === repaymentId) : null
     if (editingId && prefill?.splitId) {
       // the split was taken apart: this row becomes the whole payment again
-      await unsplitTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx })
+      await unsplitTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx, ...tripFields })
     } else if (editingId) {
-      await editTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx })
+      await editTransaction(editingId, { type, amount: value, categoryId, date, note, accountId, counterAccountId: movesTo, fx, ...tripFields })
     } else {
       await addTransaction({
         type,
@@ -271,7 +297,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         owedAccountId: repaid?.id,
         accountId,
         counterAccountId: movesTo,
-        ...(fx ? { fx } : {})
+        ...(fx ? { fx } : {}),
+        ...tripFields
       })
     }
     if (offerRule && makeRule) await addShopRule(shopWords, categoryId, 'edit')
@@ -638,6 +665,55 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           onChange={(e) => setNote(e.target.value)}
           style={{ marginBottom: 0 }}
         />
+
+        {showTrip && (
+          <>
+            <label className="field-label" style={{ marginTop: 14 }}>
+              {t('tripField')}
+            </label>
+            {runningTrips.length > 1 ? (
+              <select value={onTrip?.slug || ''} onChange={(e) => setTrip(e.target.value)} style={{ marginBottom: 0 }}>
+                {runningTrips.map((tr) => (
+                  <option key={tr.slug} value={tr.slug}>
+                    {tr.name} {tr.flag}
+                  </option>
+                ))}
+                <option value="">{t('tripNotOn')}</option>
+              </select>
+            ) : onTrip ? (
+              <div className="trip-pick">
+                <span className="tp-name">
+                  {onTrip.name} {onTrip.flag}
+                  <span className="tp-sub">{t('tripOnThisDate')}</span>
+                </span>
+                <button type="button" onClick={() => setTrip('')}>
+                  {t('tripNotFor')}
+                </button>
+              </div>
+            ) : (
+              <div className="trip-pick is-off">
+                <span className="tp-name">
+                  {t('tripNotOn')}
+                  <span className="tp-sub">
+                    {runningTrips[0].name} {runningTrips[0].flag} · {tripRange(runningTrips[0])}
+                  </span>
+                </span>
+                <button type="button" onClick={() => setTrip(runningTrips[0].slug)}>
+                  {tf(language, 'tripPutOn', { name: runningTrips[0].name })}
+                </button>
+              </div>
+            )}
+            {onTrip && tripSend?.on && (
+              <label className="row gap checkbox-row trip-private">
+                <input type="checkbox" checked={tripPrivate} onChange={(e) => setTripPrivate(e.target.checked)} />
+                <span>
+                  {t('tripKeepOff')}
+                  {tripPrivate && <span className="trip-private-sub">{tf(language, 'tripKeepOffSub', { name: onTrip.name })}</span>}
+                </span>
+              </label>
+            )}
+          </>
+        )}
       </div>
 
       {error && <p className="error-text" role="alert" style={{ margin: '0 4px' }}>{error}</p>}

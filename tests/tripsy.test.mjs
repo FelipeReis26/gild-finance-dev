@@ -88,5 +88,15 @@ ok(tr.getTripsyToken() === 'super-secret-key', 'key kept on the device')
 tr.setTripsyToken('')
 ok(tr.getTripsyToken() === '', 'disconnect clears it')
 
+// The move to itinerateapp.vercel.app: every address is on the new host, and
+// trip links cached from the old host are rewritten.
+const sp = await import('../src/tripSpend.js')
+ok(tr.TRIPSY_URL === 'https://itinerateapp.vercel.app/api/trips-summary', 'feed on the new host')
+ok(sp.TRIPSY_SPEND_URL === 'https://itinerateapp.vercel.app/api/trip-spend', 'spend on the new host')
+ok(tr.tripLink('https://tripsyapp.vercel.app/trips/2027-test.html', 'x') === 'https://itinerateapp.vercel.app/trips/2027-test.html', 'old cached link moves host')
+ok(tr.tripLink('https://itinerateapp.vercel.app/trips/a.html', 'a') === 'https://itinerateapp.vercel.app/trips/a.html', 'new link untouched')
+ok(tr.tripLink(null, '2027-test') === 'https://itinerateapp.vercel.app/trips/2027-test.html', 'no link falls back to the slug')
+ok(tr.tripLink('https://tripsyapp.vercel.app.evil.test/x', 'x') === 'https://tripsyapp.vercel.app.evil.test/x', 'only the exact old host is rewritten')
+
 console.log(`tripsy: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

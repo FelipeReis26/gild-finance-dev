@@ -3,6 +3,7 @@ import * as db from '../db.js'
 import { formatMoney, localeFor, t as translate, tf } from '../i18n.js'
 import { syncReminders } from '../reminders.js'
 import { fetchTrips, getTripsyToken, setTripsyToken, tripShare, isStale, TripsyError } from '../tripsy.js'
+import { getSpendToken, setSpendToken, sendingOn, setSendingOn, readSent, saveSent, clearSent, sendPending, pendingTrips } from '../tripSpend.js'
 import { takeInbox, toPending } from '../applePay.js'
 
 const AppContext = createContext(null)
@@ -537,9 +538,79 @@ export function AppProvider({ children }) {
 
   const disconnectTripsy = useCallback(async () => {
     setTripsyToken('')
+    setSpendToken('')
+    setSendingOn(false)
+    clearSent()
     await db.clearTripsyCache()
     setTripsy({ trips: [], fetchedAt: null, connected: false, error: null, loading: false })
+    setTripSend((s) => ({ ...s, on: false, hasKey: false, error: null }))
   }, [])
+
+  // Trip spending to Tripsy (tripSpend.js): each trip's list goes in one send
+  // once it changes, a minute after the last change, when Gild comes back to
+  // the front, and when the phone comes back online. A failed send waits five
+  // minutes before trying again; nothing is lost meanwhile.
+  const [tripSend, setTripSend] = useState(() => ({
+    on: sendingOn(),
+    hasKey: Boolean(getSpendToken()),
+    sending: false,
+    error: null,
+    sent: readSent()
+  }))
+  const sendBusy = useRef(false)
+  const lastFail = useRef(0)
+  const sendTripSpend = useCallback(
+    async ({ force = false } = {}) => {
+      const token = getSpendToken()
+      if (!sendingOn() || !token || sendBusy.current) return { ok: false }
+      if (!force && Date.now() - lastFail.current < 5 * 60 * 1000) return { ok: false }
+      const trips = (await db.getTripsyCache())?.trips || []
+      const txs = await db.getTransactions()
+      const cats = await db.getCategories()
+      const sent = readSent()
+      const homeCode = (await db.getCurrency())?.code || 'EUR'
+      if (!pendingTrips(trips, txs, cats, homeCode, sent).length) return { ok: true, count: 0 }
+      sendBusy.current = true
+      setTripSend((s) => ({ ...s, sending: true }))
+      try {
+        const res = await sendPending({ token, trips, transactions: txs, categories: cats, homeCode, sent })
+        saveSent(res.sent)
+        lastFail.current = res.error ? Date.now() : 0
+        setTripSend((s) => ({ ...s, sending: false, error: res.error, sent: res.sent }))
+        return { ok: !res.error, count: res.count, error: res.error }
+      } finally {
+        sendBusy.current = false
+      }
+    },
+    []
+  )
+  const changeTripSending = useCallback(
+    ({ on, token } = {}) => {
+      if (token !== undefined) setSpendToken(token)
+      if (on !== undefined) setSendingOn(on)
+      lastFail.current = 0
+      setTripSend((s) => ({ ...s, on: sendingOn(), hasKey: Boolean(getSpendToken()), error: null }))
+      if (sendingOn() && getSpendToken()) sendTripSpend({ force: true })
+    },
+    [sendTripSpend]
+  )
+  useEffect(() => {
+    if (!ready || !tripSend.on || !tripSend.hasKey) return
+    const timer = setTimeout(() => sendTripSpend(), 60 * 1000)
+    return () => clearTimeout(timer)
+  }, [ready, tripSend.on, tripSend.hasKey, transactions, categories, tripsy.trips, sendTripSpend])
+  useEffect(() => {
+    if (!ready) return
+    const now = () => sendTripSpend()
+    const onShow = () => document.visibilityState === 'visible' && now()
+    sendTripSpend()
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('online', now)
+    return () => {
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('online', now)
+    }
+  }, [ready, sendTripSpend])
 
   const linkGoalToTrip = useCallback(
     async (accountId, slug) => {
@@ -665,6 +736,9 @@ export function AppProvider({ children }) {
         confirmApplePay,
         dismissApplePay,
         disconnectTripsy,
+        tripSend,
+        sendTripSpend,
+        changeTripSending,
         linkGoalToTrip,
         removeBalanceAccount,
         refresh

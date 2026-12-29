@@ -47,7 +47,7 @@ function MenuScreen({ onOpen, t }) {
     { key: 'rules', label: t('shopRules'), icon: 'ti-building-store' },
     { key: 'reminders', label: t('reminders'), icon: 'ti-bell' },
     { key: 'applepay', label: 'Apple Pay', icon: 'ti-brand-apple' },
-    { key: 'tripsy', label: 'Tripsy', icon: 'ti-plane' },
+    { key: 'tripsy', label: 'Itinerate', icon: 'ti-plane' },
     { key: 'security', label: t('security'), icon: 'ti-lock' },
     { key: 'data', label: t('dataAndBackup'), icon: 'ti-database' },
     { key: 'about', label: t('about'), icon: 'ti-info-circle' }
@@ -932,7 +932,7 @@ function TripsyScreen({ onBack, t }) {
     <div className="screen">
       <BackButton onBack={onBack} label={t('back')} />
       <p className="section-title" style={{ marginTop: 4 }}>
-        Tripsy
+        Itinerate
       </p>
       {!tripsy.connected ? (
         <div className="card">
@@ -974,6 +974,8 @@ function TripsyScreen({ onBack, t }) {
           </div>
         </div>
       )}
+
+      {tripsy.connected && <TripSendCard t={t} />}
 
       {tripsy.trips.length > 0 && (
         <>
@@ -1028,6 +1030,120 @@ function TripsyScreen({ onBack, t }) {
               )
             })}
           </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// Sending trip spending to Tripsy (tripSpend.js), with its own key so the
+// reading key can never change anything there.
+function TripSendCard({ t }) {
+  const { tripSend, changeTripSending, sendTripSpend, language } = useApp()
+  const [key, setKey] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const showKeyField = tripSend.on && (!tripSend.hasKey || editing)
+  const times = Object.values(tripSend.sent || {})
+    .map((x) => x.sentAt)
+    .filter(Boolean)
+    .sort()
+  const last = times[times.length - 1]
+  const when = last
+    ? new Date(last).toLocaleString(localeFor(language), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : ''
+  const errorText = { auth: t('tripSendBadKey'), network: t('tripSendOffline'), format: t('tripSendRefused') }[tripSend.error]
+
+  function saveKey() {
+    if (!key.trim()) return
+    changeTripSending({ token: key.trim() })
+    setKey('')
+    setEditing(false)
+  }
+
+  async function sendNow() {
+    setBusy(true)
+    await sendTripSpend({ force: true })
+    setBusy(false)
+  }
+
+  return (
+    <div className="card">
+      <div className="row between" style={{ gap: 12, alignItems: 'flex-start' }}>
+        <div>
+          <p className="row-title">{t('tripsySendTitle')}</p>
+          <p className="row-sub" style={{ marginTop: 3 }}>
+            {t('tripsySendSub')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={tripSend.on}
+          aria-label={t('tripsySendTitle')}
+          className={`switch${tripSend.on ? ' is-on' : ''}`}
+          onClick={() => changeTripSending({ on: !tripSend.on })}
+        ></button>
+      </div>
+      {tripSend.on && (
+        <>
+          {showKeyField ? (
+            <>
+              <label className="field-label" style={{ marginTop: 14 }}>
+                {t('tripsySendKey')}
+              </label>
+              <input
+                type="password"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && saveKey()}
+                placeholder="••••••••"
+                style={{ marginBottom: 6 }}
+              />
+              <p className="row-sub" style={{ margin: '0 0 10px' }}>
+                {t('tripsySendKeyHelp')}
+              </p>
+              <div className="row gap" style={{ gap: 8 }}>
+                <button type="button" className="mini-button is-gold" disabled={!key.trim()} onClick={saveKey}>
+                  {t('tripsySendKeySave')}
+                </button>
+                {editing && (
+                  <button type="button" className="mini-button" onClick={() => setEditing(false)}>
+                    {t('cancel')}
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="key-line">
+              <span>
+                {t('tripsySendKey')} <b>{t('tripsySendKeySaved')}</b>
+              </span>
+              <button type="button" className="mini-button" onClick={() => setEditing(true)}>
+                {t('tripsySendKeyChange')}
+              </button>
+            </div>
+          )}
+          <p className="warn-line">
+            <i className="ti ti-eye" aria-hidden="true"></i>
+            <span>{t('tripsySendWarn')}</span>
+          </p>
+          {tripSend.hasKey && (
+            <>
+              {errorText && <p className="error-text" style={{ margin: '10px 0 0' }}>{errorText}</p>}
+              <div className="row between" style={{ marginTop: 10, gap: 10 }}>
+                <span className="row-sub" style={{ margin: 0 }}>
+                  {last ? tf(language, 'tripsySendLast', { when }) : t('tripsySendNever')}
+                </span>
+                <button type="button" className="mini-button" disabled={busy || tripSend.sending} onClick={sendNow}>
+                  {busy || tripSend.sending ? t('tripsySending') : t('tripsySendNow')}
+                </button>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

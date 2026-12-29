@@ -5,6 +5,7 @@ import { formatMoney, localeFor } from '../i18n.js'
 import { formatForeign } from '../fx.js'
 import { matchesSearch } from '../search.js'
 import { useDesktop } from '../useDesktop.js'
+import { tripFor } from '../tripSpend.js'
 import { PageHead, PeriodNav } from '../components/PeriodNav.jsx'
 
 
@@ -22,7 +23,7 @@ function groupByDay(transactions) {
 const PAGE = 60
 
 // One row. Memoised, so a delete or an undo toast redraws only what changed.
-const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, transferTag, splitTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
+const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, tripTag, tripPrivate, privateLabel, transferTag, splitTag, uncategorized, billPayment, deleteLabel, onEdit, onDelete }) {
   return (
     <div className="row between list-row tx-row" style={{ gap: 8 }}>
       <button
@@ -43,6 +44,7 @@ const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, transferTag,
             {foreignAmount && <span className="tx-fx">{foreignAmount}</span>}
             {isTransfer(tx) && <span className="tag-muted">{transferTag}</span>}
             {tx.splitId && <span className="tag-muted">{splitTag}</span>}
+            {tripTag && <TripTag label={tripTag} isPrivate={tripPrivate} privateLabel={privateLabel} />}
           </p>
         </div>
       </button>
@@ -57,9 +59,25 @@ const TxRow = memo(function TxRow({ tx, cat, amount, foreignAmount, transferTag,
   )
 })
 
+// The trip a payment is on (tripSpend.js), with a lock when it's kept off Tripsy.
+function TripTag({ label, isPrivate, privateLabel }) {
+  return (
+    <span className={`tag-trip${isPrivate ? ' is-private' : ''}`} title={isPrivate ? privateLabel : undefined}>
+      {isPrivate && <i className="ti ti-lock" aria-label={privateLabel}></i>}
+      {label}
+    </span>
+  )
+}
+
 export default function Transactions({ onEditTransaction, initialCategory, initialScope }) {
-  const { transactions, categories, accounts, currency, language, deleteTransactionWithUndo, selectedMonth, changeMonth, payDay, periodLabel, t } =
+  const { transactions, categories, accounts, currency, language, deleteTransactionWithUndo, selectedMonth, changeMonth, payDay, periodLabel, tripsy, t } =
     useApp()
+  const trips = tripsy?.trips || []
+  const tripLabel = (tx) => {
+    if (!trips.length) return null
+    const tr = tripFor(tx, trips, categories)
+    return tr ? `${tr.flag ? tr.flag + ' ' : ''}${tr.name}` : null
+  }
   const desktop = useDesktop()
   const [filter, setFilter] = useState(initialCategory || 'all')
   const [scope, setScope] = useState(initialScope || 'month')
@@ -216,6 +234,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                         <span className="dk-cat-name">{cat?.name || t('uncategorized')}</span>
                         {isTransfer(tx) && <span className="tag-muted">{t('transferTag')}</span>}
                         {tx.splitId && <span className="tag-muted">{t('splitTag')}</span>}
+                        {tripLabel(tx) && <TripTag label={tripLabel(tx)} isPrivate={!!tx.tripPrivate} privateLabel={t('tripKeptOffTag')} />}
                       </span>
                     </td>
                     <td className="dim dk-note">{tx.note || (tx.source === 'bill' ? t('billPayment') : '')}</td>
@@ -317,6 +336,9 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                 cat={categoryById[tx.categoryId]}
                 amount={money(tx.amount)}
                 foreignAmount={tx.fx ? formatForeign(language, tx.fx.currency, tx.fx.cents, localeFor) : null}
+                tripTag={tripLabel(tx)}
+                tripPrivate={!!tx.tripPrivate}
+                privateLabel={t('tripKeptOffTag')}
                 transferTag={t('transferTag')}
                 splitTag={t('splitTag')}
                 uncategorized={t('uncategorized')}

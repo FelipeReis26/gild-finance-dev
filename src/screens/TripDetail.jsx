@@ -1,6 +1,9 @@
 import { useApp } from '../context/AppContext.jsx'
-import { tripShare, TRIPSY_TRIP_URL } from '../tripsy.js'
+import { tripShare, tripLink } from '../tripsy.js'
 import { formatMoney, localeFor, tf } from '../i18n.js'
+import { formatForeign } from '../fx.js'
+import { todayLocalDate } from '../db.js'
+import { tripSpendSummary, spendItems, waitingCount } from '../tripSpend.js'
 
 // One trip as Tripsy has it: what's paid, what's booked but paid later, and
 // what isn't booked yet, with your share beside each.
@@ -70,6 +73,8 @@ export default function TripDetail({ slug }) {
         ))}
       </div>
 
+      <SpentOnTrip trip={trip} />
+
       {share.toBook.length > 0 && (
         <>
           <p className="section-title plan-heading">{t('tripToBook')}</p>
@@ -101,9 +106,65 @@ export default function TripDetail({ slug }) {
         {tf(language, 'tripRange', { low: money(share.remainingLow), high: money(share.remainingHigh) })}
         {saved != null ? ` · ${tf(language, 'tripSaved', { amount: money(saved) })}` : ''}
       </p>
-      <a className="secondary-button trip-link" href={trip.url || TRIPSY_TRIP_URL(slug)} target="_blank" rel="noreferrer">
+      <a className="secondary-button trip-link" href={tripLink(trip.url, slug)} target="_blank" rel="noreferrer">
         <i className="ti ti-external-link" aria-hidden="true"></i> {t('tripView')}
       </a>
     </div>
+  )
+}
+
+// What's been spent there, once the trip has started: private ones included,
+// with whether Tripsy has it yet when sending is on.
+function SpentOnTrip({ trip }) {
+  const { tripsy, transactions, categories, currency, language, tripSend, t } = useApp()
+  const today = todayLocalDate()
+  if (!trip.start || today < trip.start) return null
+  const s = tripSpendSummary(trip, transactions, tripsy.trips, categories, today)
+  const money = (v, decimals = 0) => formatMoney(language, currency, v, { decimals })
+  let state = null
+  if (tripSend?.on && tripSend.hasKey) {
+    const items = spendItems(trip.slug, transactions, tripsy.trips, categories, currency?.code || 'EUR')
+    const waiting = waitingCount(items, tripSend.sent?.[trip.slug])
+    const sentAt = tripSend.sent?.[trip.slug]?.sentAt
+    const when = sentAt
+      ? new Date(sentAt).toLocaleString(localeFor(language), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+      : ''
+    const priv = s.privateCount ? ' ' + tf(language, 'tripKeptPrivate', { n: s.privateCount }) : ''
+    if (tripSend.error === 'auth') state = { wait: true, text: t('tripSendBadKey') }
+    else if (waiting) state = { wait: true, text: tf(language, 'tripWaiting', { n: waiting }) + priv }
+    else if (sentAt) state = { wait: false, text: tf(language, 'tripSentAt', { when }) + priv }
+    else if (s.privateCount) state = { wait: false, text: priv.trim() }
+  }
+  return (
+    <>
+      <p className="section-title plan-heading">{t('tripSpentTitle')}</p>
+      <div className="card plan-card">
+        {s.count === 0 ? (
+          <p className="row-sub" style={{ margin: '4px 0' }}>{t('tripSpentNone')}</p>
+        ) : (
+          <>
+            <div className="spent-head">
+              <b>{money(s.total)}</b>
+              {s.local > 0 && <span>{formatForeign(language, trip.currency, Math.round(s.local * 100), localeFor)}</span>}
+            </div>
+            <p className="spent-sub">
+              {s.days === 1 ? t('tripSpentOneDay') : tf(language, 'tripSpentDays', { n: s.days, amount: money(s.perDay) })}
+            </p>
+            {s.cats.map((c) => (
+              <div className="cat-line" key={c.categoryId || 'none'}>
+                <i className={`ti ${c.category?.icon || 'ti-tag'}`} style={{ color: c.category?.accent }} aria-hidden="true"></i>
+                <span className="nm">{c.category?.name || t('uncategorized')}</span>
+                <span className="fig">{money(c.total)}</span>
+              </div>
+            ))}
+          </>
+        )}
+        {state && (
+          <p className={`send-state${state.wait ? ' is-wait' : ''}`}>
+            <i className={`ti ${state.wait ? 'ti-clock' : 'ti-circle-check'}`} aria-hidden="true"></i> {state.text}
+          </p>
+        )}
+      </div>
+    </>
   )
 }

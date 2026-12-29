@@ -1,6 +1,17 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.9.0',
+    summary: 'Trip spending goes to Itinerate',
+    changes: [
+      "A payment dated during a trip from Itinerate is on that trip, with a Trip field in Add transaction to take it off or pick between two trips on the same dates",
+      'Activity shows the trip beside each payment on one, with a lock on any kept off Itinerate',
+      "The trip screen has Spent on the trip once it starts: the total, the local currency, a day average and each category",
+      'Settings → Itinerate can send trip spending to Itinerate with its own sending key. Only the date, the amount, the currency and the category go, never the note, and any payment can be kept off Itinerate',
+      'Tripsy is now called Itinerate everywhere in Gild. The link and both keys work as before'
+    ]
+  },
+  {
     version: '2.8.0',
     summary: 'A safer lock, a backup for two step sign in, and widgets',
     changes: [

@@ -3458,3 +3458,184 @@ html.dk-locked {
 .device-row span { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
 .device-row button { font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-soft); min-height: 44px; padding: 0 2px; cursor: pointer; }
 .add-row { display: flex; align-items: center; gap: 8px; width: 100%; font: inherit; font-size: 14px; font-weight: 600; color: var(--gold); background: none; border: 1px dashed var(--rule-gold); border-radius: 12px; padding: 12px 14px; margin-top: 10px; min-height: 44px; cursor: pointer; }
+
+/* Trip spending (tripSpend.js), from the approved board in GILD/mocks/tripsy-link */
+.trip-pick {
+  border: 1px solid var(--rule-gold);
+  border-radius: 12px;
+  background: var(--plate-2);
+  padding: 8px 8px 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.trip-pick .tp-name {
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 0;
+}
+.trip-pick .tp-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 2px;
+  font-weight: 400;
+}
+.trip-pick button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--rule-soft);
+  min-height: 44px;
+  padding: 0 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.trip-pick.is-off {
+  border-color: var(--rule-soft);
+}
+.trip-pick.is-off .tp-name {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.checkbox-row.trip-private {
+  margin: 12px 0 0;
+  align-items: flex-start;
+}
+.trip-private-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+
+.tag-trip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gold-light);
+  border: 1px solid var(--rule-gold);
+  border-radius: 999px;
+  padding: 3px 8px;
+  margin-left: 6px;
+  white-space: nowrap;
+  line-height: 1.1;
+}
+.tag-trip .ti {
+  font-size: 12px;
+}
+.tag-trip.is-private {
+  color: var(--ink-2);
+  border-color: var(--rule-soft);
+}
+.tx-row .row-sub .tag-trip {
+  flex: none;
+}
+
+.spent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 6px;
+}
+.spent-head b {
+  font-family: var(--display);
+  font-size: 28px;
+  color: var(--gold);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.spent-head span {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.spent-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin: 2px 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.cat-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cat-line .ti {
+  font-size: 18px;
+  width: 20px;
+  text-align: center;
+}
+.cat-line .nm {
+  flex: 1;
+  min-width: 0;
+}
+.cat-line .fig {
+  font-weight: 700;
+}
+.send-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+  margin: 10px 0 4px;
+  line-height: 1.4;
+}
+.send-state .ti {
+  font-size: 15px;
+  color: var(--credit);
+  flex: none;
+}
+.send-state.is-wait .ti {
+  color: var(--gold);
+}
+
+.key-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 12px;
+  padding: 6px 8px 6px 14px;
+  font-size: 14px;
+  color: var(--ink-2);
+  margin-top: 14px;
+}
+.key-line b {
+  color: var(--credit);
+  font-weight: 600;
+  font-size: 13px;
+  margin-left: 6px;
+}
+.warn-line {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin: 10px 0 0;
+  line-height: 1.45;
+  display: flex;
+  gap: 8px;
+}
+.warn-line .ti {
+  color: var(--gold);
+  font-size: 15px;
+  flex: none;
+  margin-top: 1px;
+}
+.mini-button.is-gold:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

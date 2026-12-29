@@ -1,6 +1,14 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.11.0',
+    summary: 'Delete your account from the app',
+    changes: [
+      'Account and sync has a Delete my account link under Sign out. It asks for your password again, and your code too when two step sign in is on',
+      'Deleting removes your account and its encrypted copy on the server for good. The phone keeps its own copy and the website forgets everything'
+    ]
+  },
+  {
     version: '2.10.1',
     summary: 'No blur behind desktop dialogs',
     changes: ['The dimmed background behind a desktop dialog no longer blurs the page under it']

@@ -28,6 +28,17 @@ const count = (key) => {
 const fmt = (n) => Number(n).toLocaleString()
 
 // Supabase and the browser report problems in their own words; say them in Gild's.
+// Set just before the website reloads after Delete my account, so the sign in
+// screen can say it worked.
+export const DELETED_KEY = 'gild_account_deleted'
+const readDeleted = () => {
+  try {
+    return sessionStorage.getItem(DELETED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function friendlyError(err, t) {
   const msg = String(err?.message || err || '')
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return t('errCantReach')
@@ -50,6 +61,14 @@ export default function CloudSignIn({ onDone, inline = false }) {
   const [authCode, setAuthCode] = useState('')
   // The emailed reset link signs in for one purpose: choosing a new password.
   useEffect(() => cloud.subscribe((s) => s.recovery && setMode('newPassword')), [])
+  const [deleted] = useState(readDeleted)
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(DELETED_KEY)
+    } catch {
+      // private mode: nothing was kept
+    }
+  }, [])
 
   const act = (fn) => async (e) => {
     e?.preventDefault?.()
@@ -141,6 +160,12 @@ export default function CloudSignIn({ onDone, inline = false }) {
     <>
       <p className="cloud-word">GILD</p>
       <p className="engraved" style={{ textAlign: 'center', marginTop: -6 }}>{t('cloudTagline')}</p>
+      {deleted && (
+        <p className="status-line" role="status">
+          <i className="ti ti-check" aria-hidden="true"></i>
+          {t('deleteDoneWeb')}
+        </p>
+      )}
     </>
   )
   const privacy = (

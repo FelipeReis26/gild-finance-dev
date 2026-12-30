@@ -68,10 +68,10 @@ export default function BreakdownRing({ title, rows, money, t }) {
             )
           })}
           <circle cx="105" cy="105" r="72" fill="none" stroke="var(--ink)" strokeOpacity="0.08" strokeWidth="1" />
-          <text x="105" y="103" textAnchor="middle" fontSize="25" fontFamily="var(--ui)" fontWeight="700" fill="var(--ink)">
+          <text x="105" y="101" textAnchor="middle" fontSize="25" fontFamily="var(--ui)" fontWeight="700" fill="var(--ink)">
             {money(total)}
           </text>
-          <text x="105" y="123" textAnchor="middle" fontSize="9" letterSpacing="2" fill="var(--ink-3)">
+          <text x="105" y="124" textAnchor="middle" fontSize="11" fontWeight="600" letterSpacing="2.4" fill="var(--ink-3)">
             {`${rows.length} ${rows.length === 1 ? t('categorySingular') : t('categoriesPlural')}`.toUpperCase()}
           </text>
         </svg>

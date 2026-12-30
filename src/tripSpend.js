@@ -59,13 +59,35 @@ export function tripsOn(date, trips) {
     .sort((a, b) => a.start.localeCompare(b.start) || a.slug.localeCompare(b.slug))
 }
 
+// Home bills that happen to fall on trip dates (rent, the electricity, a
+// streaming plan, the card repayment, health cover) were never spent there.
+// A category's "Never trip spending" switch is neverTrip. Until it's set
+// either way, these start on: the starter ones by id, and by name for
+// categories he made himself.
+const HOME_IDS = new Set(['rent', 'utilities', 'streaming', 'health'])
+const HOME_NAMES = new Set(['rent', 'utilities', 'streaming', 'health', 'credit card', 'credit cards'])
+const plainName = (name) =>
+  String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+export function neverOnTrip(cat) {
+  if (!cat) return false
+  if (typeof cat.neverTrip === 'boolean') return cat.neverTrip
+  return HOME_IDS.has(cat.id) || HOME_NAMES.has(plainName(cat.name))
+}
+
 // Spending that can be trip spending: not income, not a move between his own
-// accounts, not a bill, not a payment into a savings or debt card.
+// accounts, not a bill, not a payment into a savings or debt card, and not a
+// category that's never trip spending.
 export function canBeOnTrip(tx, categories) {
   if (!tx || tx.type !== 'expense') return false
   if (isTransfer(tx) || tx.source === 'bill' || tx.autoBalanceAccountId) return false
   const cat = (categories || []).find((c) => c.id === tx.categoryId)
-  if (cat && isExcludedFromTotals(cat)) return false
+  if (cat && (isExcludedFromTotals(cat) || neverOnTrip(cat))) return false
   return true
 }
 

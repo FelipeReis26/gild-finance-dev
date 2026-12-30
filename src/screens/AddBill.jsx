@@ -3,8 +3,9 @@ import { useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatMoney, parseAmount } from '../i18n.js'
 import { useErrorInView } from '../useErrorInView.js'
+import { useEdited } from '../useEdited.js'
 
-export default function AddBill({ prefill, editingId, onDone, onCancel }) {
+export default function AddBill({ prefill, editingId, onDone, onCancel, onEdited, dialog }) {
   const { categories, currency, language, addBill, updateBill, transactions, editTransaction, selectedMonth, periodLabel, t } =
     useApp()
   const expenseCategories = categories.filter((c) => c.kind !== 'income' && !c.archived)
@@ -23,6 +24,7 @@ export default function AddBill({ prefill, editingId, onDone, onCancel }) {
   const [paidNow, setPaidNow] = useState(paymentTx ? Math.abs(paymentTx.amount).toFixed(2) : '')
   const [error, setError] = useState('')
   const errorRef = useErrorInView(error)
+  useEdited([name, amount, dueDay, categoryId, varies, paidNow], onEdited)
   const clear = () => setError('')
   const current = categories.find((c) => c.id === categoryId)
   const pickableCategories =
@@ -94,8 +96,8 @@ export default function AddBill({ prefill, editingId, onDone, onCancel }) {
 
       {/* Setting the instrument: what it is called, and the figure. */}
       <div className="card">
-        <label className="field-label">{t('billName')}</label>
-        <input
+        <label className="field-label" htmlFor="bill-f1">{t('billName')}</label>
+        <input id="bill-f1"
           type="text"
           placeholder={t('billNamePlaceholder')}
           autoFocus={!editingId}
@@ -106,10 +108,10 @@ export default function AddBill({ prefill, editingId, onDone, onCancel }) {
           }}
         />
 
-        <label className="field-label">
+        <label className="field-label" htmlFor="bill-f2">
           {t('amount')} ({currency.symbol})
         </label>
-        <input
+        <input id="bill-f2"
           className="amount-input"
           type="text"
           autoComplete="off"
@@ -159,8 +161,8 @@ export default function AddBill({ prefill, editingId, onDone, onCancel }) {
 
       {/* The details */}
       <div className="card">
-        <label className="field-label">{t('dueDayOfMonth')}</label>
-        <input
+        <label className="field-label" htmlFor="bill-f3">{t('dueDayOfMonth')}</label>
+        <input id="bill-f3"
           type="number"
           inputMode="numeric"
           min="1"
@@ -203,7 +205,20 @@ export default function AddBill({ prefill, editingId, onDone, onCancel }) {
         </p>
       )}
 
-      {onCancel ? (
+      {dialog ? (
+        // the desktop dialog: Cancel and Save on the right, the same as a transaction's
+        <div className="dialog-foot">
+          <span />
+          <div className="dialog-btns">
+            <button type="button" className="secondary-button" onClick={onCancel}>
+              {t('cancel')}
+            </button>
+            <button type="submit" className="primary-button">
+              {editingId ? t('saveChanges') : t('saveBill')}
+            </button>
+          </div>
+        </div>
+      ) : onCancel ? (
         <SaveBar onCancel={onCancel} submit />
       ) : (
         <button type="submit" className="primary-button">

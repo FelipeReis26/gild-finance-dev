@@ -46,7 +46,14 @@ export function friendlyError(err, t) {
   if (/email not confirmed/i.test(msg)) return t('errNotConfirmed')
   if (/already registered|already been registered/i.test(msg)) return t('errAlreadyRegistered')
   if (/rate limit|too many/i.test(msg)) return t('errTooMany')
-  return msg
+  // Gild's own messages (already in the person's language) come through as is.
+  if (typeof err === 'string') return msg
+  if (err instanceof Error && err.name === 'Error' && !err.status && !err.code && !/^(not removable|unsynced)$/.test(msg)) return msg
+  if (/should be at least|weak password|password is too/i.test(msg)) return t('passwordHint')
+  if (/different from the old|same password/i.test(msg)) return t('errSamePassword')
+  if (/expired|invalid.*(token|link)/i.test(msg)) return t('errLinkExpired')
+  // anything else would be the server's own English, so say it plainly
+  return t('errGeneric')
 }
 
 export default function CloudSignIn({ onDone, inline = false }) {

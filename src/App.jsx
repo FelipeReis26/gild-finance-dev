@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppProvider } from './context/AppContext.jsx'
 import NavBar from './components/NavBar.jsx'
 import Dashboard from './screens/Dashboard.jsx'
@@ -12,10 +12,10 @@ import PaydayPlan from './screens/PaydayPlan.jsx'
 import PaydayReview from './screens/PaydayReview.jsx'
 import TripDetail from './screens/TripDetail.jsx'
 import UndoToast from './components/UndoToast.jsx'
+import AskHost, { ask } from './components/Ask.jsx'
 import NoticeToast from './components/NoticeToast.jsx'
 import Lock from './screens/Lock.jsx'
 import Onboarding from './screens/Onboarding.jsx'
-import AddToHomeScreenBanner from './screens/AddToHomeScreenBanner.jsx'
 import { getPasscode, isFirstRun } from './db.js'
 import { useEdgeSwipeBack } from './useSwipe.js'
 import { backFromSubView, setSubViewHistory } from './subview.js'
@@ -26,6 +26,7 @@ import { relockAfterMs } from './pin.js'
 import { getRelock } from './lockPrefs.js'
 import { useDesktop } from './useDesktop.js'
 import DeskDialog from './components/DeskDialog.jsx'
+import { usePresence } from './usePresence.js'
 
 // Scan (with its text reader) and Settings (with statement import) are the
 // heaviest screens, so they load the first time they're opened.
@@ -143,10 +144,10 @@ export default function App() {
   }
 
   // The sidebar's Add transaction, which stays clickable under a dialog.
-  function addFromNav() {
+  async function addFromNav() {
     if (overlay === 'addTransaction' && !editingTx) return
     if (overlay) {
-      if (!confirmDiscard()) return
+      if (!(await confirmDiscard())) return
       closeOverlay()
     }
     openOverlay('addTransaction')
@@ -175,13 +176,27 @@ export default function App() {
     dropEntry()
   }
 
-  function confirmDiscard() {
-    return !dirty.current || window.confirm(translate(storedLanguage(), 'discardChanges'))
+  // Typing marks a form as changed (onInput below). Taps on chips and
+  // switches don't fire that, so the forms say so themselves.
+  function markDirty() {
+    if (overlay) dirty.current = true
   }
 
-  // Cancel, Escape, back: ask first if something was typed.
-  function cancelOverlay() {
-    if (!confirmDiscard()) return
+  // Resolves true straight away when nothing was changed.
+  async function confirmDiscard() {
+    if (!dirty.current) return true
+    const lang = storedLanguage()
+    return ask({
+      title: translate(lang, 'discardChanges'),
+      sub: translate(lang, 'discardSub'),
+      ok: translate(lang, 'discard'),
+      cancel: translate(lang, 'keepEditing')
+    })
+  }
+
+  // Cancel, Escape, back: ask first if something was changed.
+  async function cancelOverlay() {
+    if (!(await confirmDiscard())) return
     closeOverlay()
   }
 
@@ -193,16 +208,29 @@ export default function App() {
     setTab(nextTab)
   }
 
+  // Confirmed receipts land on the dashboard. Scan's step in the back
+  // history becomes the dashboard's, so back doesn't open an empty Scan.
+  function afterScanConfirmed() {
+    if (navStack[navStack.length - 1] === 'scan') {
+      const rest = navStack.slice(0, -1)
+      if (rest[rest.length - 1] === 'dashboard') {
+        setNavStack(rest)
+        dropEntry()
+      } else setNavStack([...rest, 'dashboard'])
+    }
+    setTab('dashboard')
+  }
+
   function openCategory(categoryId) {
     setCategoryDrillDown(categoryId)
     goToTab('transactions')
   }
 
-  function handleTabChange(nextTab) {
+  async function handleTabChange(nextTab) {
     // On desktop the sidebar stays usable under a dialog. Moving to another
-    // screen closes the dialog, asking first if something was typed.
+    // screen closes the dialog, asking first if something was changed.
     if (overlay) {
-      if (!confirmDiscard()) return
+      if (!(await confirmDiscard())) return
       closeOverlay()
     }
     setCategoryDrillDown(null)
@@ -213,11 +241,14 @@ export default function App() {
   // One step back, once any history entry for it is already gone.
   function stepBack() {
     if (overlay) {
-      if (!confirmDiscard()) {
-        pushEntry() // stay, and put back the entry the browser just took
+      if (!dirty.current) {
+        clearOverlay()
         return
       }
-      clearOverlay()
+      // Put back the entry the browser just took while asking. Discarding
+      // then closes the form and takes it again.
+      pushEntry()
+      confirmDiscard().then((ok) => ok && closeOverlay())
       return
     }
     // Settings → Security goes back to the Settings list first.
@@ -259,28 +290,41 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  // Escape closes an open form, the same as Cancel.
+  // Escape closes an open form, the same as Cancel. Not while the lock
+  // screen covers it: Escape there would close the form out of sight.
   useEffect(() => {
-    if (!overlay) return
+    if (!overlay || locked) return
     const onKey = (e) => {
       if (e.key === 'Escape' && !e.defaultPrevented) cancelRef.current()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [overlay])
+  }, [overlay, locked])
+
+  // What the open form was showing. It stays drawn for a moment after it
+  // closes, so it can fade and drop away the way it rose in.
+  const liveOverlay = useMemo(
+    () => (overlay ? { overlay, editingTx, editingBill, reviewKey, tripSlug } : null),
+    [overlay, editingTx, editingBill, reviewKey, tripSlug]
+  )
+  const [drawnOverlay, overlayLeaving] = usePresence(liveOverlay, 180)
+  const o = drawnOverlay || {}
 
   // A form opens at the top; closing it puts you back where you were.
   // Another screen always opens at the top.
+  // On the phone that waits until the form has finished fading out, since
+  // the screen only comes back then.
   const prevOverlay = useRef(null)
+  const drawnName = drawnOverlay?.overlay || null
   // On desktop the screen stays put under the dialog, so nothing moves; the
   // page behind just stops scrolling while it's open.
   useLayoutEffect(() => {
     if (desktop) {
       document.documentElement.classList.toggle('dk-locked', !!overlay)
-    } else if (overlay && !prevOverlay.current) scrollToY(0)
-    else if (!overlay && prevOverlay.current) scrollToY(savedScroll.current)
-    prevOverlay.current = overlay
-  }, [overlay, desktop])
+    } else if (drawnName && !prevOverlay.current) scrollToY(0)
+    else if (!drawnName && prevOverlay.current) scrollToY(savedScroll.current)
+    prevOverlay.current = desktop ? overlay : drawnName
+  }, [overlay, drawnName, desktop])
   const firstTab = useRef(true)
   useLayoutEffect(() => {
     if (firstTab.current) {
@@ -300,7 +344,6 @@ export default function App() {
   if (needsOnboarding)
     return (
       <>
-        <AddToHomeScreenBanner />
         <Onboarding
           onDone={(goToImport) => {
             setNeedsOnboarding(false)
@@ -314,20 +357,24 @@ export default function App() {
 
   const overlayEl = (
     <>
-          {overlay === 'addTransaction' && (
+          {o.overlay === 'addTransaction' && (
             <AddTransaction
               // a new key when Log again turns the edit into a new payment
-              key={editingTx?.id || editingTx?._repeat || 'new'}
-              onRepeat={(next) => {
+              key={o.editingTx?.id || o.editingTx?._repeat || 'new'}
+              onRepeat={async (next) => {
+                // Unsaved changes to this one would be lost, so ask first.
+                if (!(await confirmDiscard())) return
                 dirty.current = false
                 setEditingTx(next)
               }}
+              onEdited={markDirty}
               dialog={desktop}
               onCancel={cancelOverlay}
-              prefill={editingTx}
-              editingId={editingTx?.id}
+              prefill={o.editingTx}
+              editingId={o.editingTx?.id}
               onDone={closeOverlay}
-              onScan={() => {
+              onScan={async () => {
+                if (!(await confirmDiscard())) return
                 // The form's history entry becomes Scan's, rather than
                 // going back and forward again.
                 clearOverlay()
@@ -338,10 +385,10 @@ export default function App() {
               }}
             />
           )}
-          {overlay === 'plan' && <PaydayPlan onDone={closeOverlay} onCancel={desktop ? undefined : cancelOverlay} />}
-          {overlay === 'review' && (
+          {o.overlay === 'plan' && <PaydayPlan onDone={closeOverlay} onCancel={desktop ? undefined : cancelOverlay} />}
+          {o.overlay === 'review' && (
             <PaydayReview
-              periodKey={reviewKey}
+              periodKey={o.reviewKey}
               onCancel={desktop ? undefined : cancelOverlay}
               onPlan={() => {
                 // the review's history entry becomes the plan's
@@ -349,19 +396,18 @@ export default function App() {
               }}
             />
           )}
-          {overlay === 'trip' && <TripDetail slug={tripSlug} onCancel={desktop ? undefined : cancelOverlay} />}
-          {overlay === 'addBill' && (
-            <AddBill prefill={editingBill} editingId={editingBill?.id} onDone={closeOverlay} onCancel={desktop ? undefined : cancelOverlay} />
+          {o.overlay === 'trip' && <TripDetail slug={o.tripSlug} onCancel={desktop ? undefined : cancelOverlay} />}
+          {o.overlay === 'addBill' && (
+            <AddBill prefill={o.editingBill} editingId={o.editingBill?.id} onEdited={markDirty} onDone={closeOverlay} onCancel={cancelOverlay} dialog={desktop} />
           )}
     </>
   )
   // On desktop the screen underneath stays drawn.
-  const showScreen = !overlay || desktop
+  const showScreen = !drawnOverlay || desktop
   opened.current = true
 
   return (
     <AppProvider>
-      <AddToHomeScreenBanner />
       {locked && (
         <div className="lock-layer">
           <Lock onUnlock={() => setLocked(false)} />
@@ -379,13 +425,22 @@ export default function App() {
             if (overlay) dirty.current = true
           }}
         >
-          {!desktop && overlay && (
-            <div className="overlay-in" key={overlay}>
+          {!desktop && drawnOverlay && (
+            <div
+              className={`overlay-in ${overlayLeaving ? 'is-leaving' : ''}`}
+              key={o.overlay}
+              {...(overlayLeaving ? { inert: '' } : null)}
+            >
               {overlayEl}
             </div>
           )}
-          {desktop && overlay && (
-            <DeskDialog onCancel={cancelOverlay} wide={overlay === 'plan' || overlay === 'trip' || overlay === 'review'}>
+          {desktop && drawnOverlay && (
+            <DeskDialog
+              key={o.overlay}
+              leaving={overlayLeaving}
+              onCancel={cancelOverlay}
+              wide={o.overlay === 'plan' || o.overlay === 'trip' || o.overlay === 'review'}
+            >
               {overlayEl}
             </DeskDialog>
           )}
@@ -427,7 +482,7 @@ export default function App() {
                 checked are still there after a look at another screen. */}
             {(tab === 'scan' || scanOpened) && (
               <div hidden={tab !== 'scan' || !showScreen}>
-                <ScanImport onConfirmed={() => setTab('dashboard')} />
+                <ScanImport onConfirmed={afterScanConfirmed} />
               </div>
             )}
             {showScreen && tab === 'settings' && <Settings initialView={settingsInitialView} />}
@@ -444,9 +499,14 @@ export default function App() {
         {!desktop && !overlay && (tab === 'dashboard' || tab === 'transactions') && (
           <AddButton onAdd={() => openOverlay('addTransaction')} />
         )}
-        <UndoToast />
-        <NoticeToast />
+        {/* One place for both, so a limit warning stacks above Undo
+            instead of covering it. */}
+        <div className="toast-stack">
+          <UndoToast />
+          <NoticeToast />
+        </div>
       </div>
+      <AskHost />
     </AppProvider>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { getApplePaySettings, getShopRules, matchShopRule } from '../db.js'
 import { getRate, toHomeCents, formatForeign } from '../fx.js'
@@ -23,11 +23,22 @@ export default function ApplePayCard() {
     getApplePaySettings().then(setSettings)
     getShopRules().then(setRules)
   }, [applePay.length])
+  // A lookup that found nothing (no signal abroad) is tried again when the
+  // phone is back online, instead of staying without a rate.
+  const asking = useRef(new Set())
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    const again = () => setTries((n) => n + 1)
+    window.addEventListener('online', again)
+    return () => window.removeEventListener('online', again)
+  }, [])
   useEffect(() => {
     let live = true
     for (const p of applePay) {
-      if (!p.currency || p.currency === appCurrency || p.id in rates) continue
+      if (!p.currency || p.currency === appCurrency || rates[p.id] || asking.current.has(p.id)) continue
+      asking.current.add(p.id)
       getRate(appCurrency, p.currency, p.date).then((r) => {
+        asking.current.delete(p.id)
         if (live) setRates((m) => ({ ...m, [p.id]: r }))
       })
     }
@@ -35,7 +46,7 @@ export default function ApplePayCard() {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applePay, appCurrency])
+  }, [applePay, appCurrency, tries])
 
   if (!applePay.length) return null
 
@@ -104,6 +115,11 @@ export default function ApplePayCard() {
           <div className="applepay-row" key={r.pending.id}>
             <div style={{ minWidth: 0 }}>
               <p className="import-name">{r.note}</p>
+              {/* when and which card, under the name, so the name and chip keep their width */}
+              <p className="row-sub ap-when">
+                {when(r.pending)}
+                {accountName ? ` · ${accountName}` : ''}
+              </p>
               {!r.convertible ? (
                 <span className="import-chip">
                   <i className="ti ti-currency" aria-hidden="true"></i>
@@ -136,9 +152,7 @@ export default function ApplePayCard() {
                 {r.type === 'income' ? '+' : ''}
                 {r.foreign ? formatForeign(language, r.pending.currency, Math.round(r.pending.amount * 100), localeFor) : money(r.pending.amount)}
               </p>
-              <p className="row-sub">
-                {r.homeAmount > 0 ? `≈ ${money(r.homeAmount)}` : when(r.pending)} · {accountName}
-              </p>
+              {r.homeAmount > 0 && <p className="row-sub">≈ {money(r.homeAmount)}</p>}
             </div>
             <button
               type="button"
@@ -152,7 +166,7 @@ export default function ApplePayCard() {
         )
       })}
       {addable.length > 0 && (
-        <button type="button" className="primary-button" onClick={addAll} disabled={busy}>
+        <button type="button" className="secondary-button is-gold-outline applepay-add" onClick={addAll} disabled={busy}>
           {addable.length === 1 ? t('applePayAddOne') : tf(language, 'applePayAddAll', { n: addable.length })}
         </button>
       )}

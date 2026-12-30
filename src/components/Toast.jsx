@@ -1,13 +1,8 @@
 // The shared look for the transient bar that sits above the bottom of the
 // screen. Two things use it: the undo bar after deleting a transaction, and
 // the confirmation after the app changes a balance on its own.
+// Where it sits is .toast-stack's job (styles.css).
 export const toastShell = {
-  position: 'fixed',
-  left: 16,
-  right: 16,
-  bottom: 'calc(24px + env(safe-area-inset-bottom))',
-  maxWidth: 448,
-  margin: '0 auto',
   background: 'var(--plate-2)',
   border: '1px solid var(--rule-soft)',
   borderRadius: 'var(--radius-lg)',
@@ -15,6 +10,5 @@ export const toastShell = {
   padding: '14px 16px',
   display: 'flex',
   alignItems: 'center',
-  gap: 12,
-  zIndex: 20
+  gap: 12
 }

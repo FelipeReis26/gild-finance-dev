@@ -78,7 +78,7 @@ export default function Onboarding({ onDone }) {
 
   return (
     <div className="app-shell">
-      <main className="app-main" style={{ paddingTop: 40 }}>
+      <main className="app-main" style={{ paddingTop: 'calc(40px + env(safe-area-inset-top))' }}>
         <div className="screen">
           <p className="muted" style={{ textAlign: 'center', fontSize: 12 }}>{progress}</p>
 
@@ -242,8 +242,9 @@ export default function Onboarding({ onDone }) {
           )}
 
           {/* The last step keeps Back, so a wrong pay day or category can
-              still be fixed before anything is saved. */}
-          <div className="row gap">
+              still be fixed before anything is saved. Back and Next split a
+              third and two thirds, like Cancel and Save on the forms. */}
+          <div className="btn-pair">
             {step > 0 && (
               <button type="button" className="secondary-button" onClick={back} disabled={finishing}>
                 {t('back')}

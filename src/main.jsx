@@ -12,8 +12,20 @@ import { splashWait, hideSplash } from './splash.js'
 // shows until you're signed in and your data has come down.
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
+// VoiceOver reads the page in the language it's told. Tell it from the first
+// screen (the lock, sign in), not only once the app's data has loaded.
+function setPageLanguage() {
+  try {
+    const lang = JSON.parse(localStorage.getItem('ft_language') || 'null')
+    if (lang) document.documentElement.lang = lang
+  } catch {
+    // nothing stored yet: index.html's own lang stays
+  }
+}
+
 // The first screen waits for the splash to have played, then the splash goes.
 async function show(element) {
+  setPageLanguage()
   await splashWait()
   root.render(element)
   hideSplash()
@@ -37,10 +49,14 @@ loadDeviceData()
     const signIn = async () => {
       if (!cloud.configured) return showApp()
       const { default: CloudSignIn } = await import('./screens/CloudSignIn.jsx')
+      let round = 0
       const onDone = async (res) => {
         if (res?.skipped) {
           await cloud.signOut({ clearLocal: true })
-          return root.render(<CloudSignIn onDone={onDone} />)
+          // a new key, so it starts again at sign in rather than staying on
+          // the Upload step with nobody signed in
+          round += 1
+          return root.render(<CloudSignIn key={round} onDone={onDone} />)
         }
         showApp()
       }

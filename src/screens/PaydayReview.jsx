@@ -113,7 +113,7 @@ export default function PaydayReview({ periodKey, onPlan, onCancel }) {
       {!r.hasData && <p className="muted">{t('reviewEmpty')}</p>}
 
       {onCancel ? (
-        <SaveBar onCancel={onCancel} onSave={onPlan} saveLabel={t('reviewPlanIt')} />
+        <SaveBar onCancel={onCancel} onSave={onPlan} saveLabel={t('reviewPlanIt')} cancelLabel={t('back')} />
       ) : (
         onPlan && (
           <button type="button" className="primary-button" onClick={onPlan}>

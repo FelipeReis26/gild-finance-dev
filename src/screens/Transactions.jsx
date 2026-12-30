@@ -130,12 +130,15 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
       </button>
     </div>
   )
+  // Deleted categories stay out of the filters, unless one is the filter
+  // already (opened from its old row).
+  const filterCats = categories.filter((c) => !c.archived || c.id === filter)
   const chips = (
     <>
       <button type="button" className={filter === 'all' ? 'chip chip-active' : 'chip'} onClick={() => setFilter('all')}>
         {t('all')}
       </button>
-      {categories.map((c) => (
+      {filterCats.map((c) => (
         <button type="button" key={c.id} className={filter === c.id ? 'chip chip-active' : 'chip'} onClick={() => setFilter(c.id)}>
           {c.name}
         </button>
@@ -224,12 +227,18 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
                           <i className={`ti ${cat?.icon || 'ti-tag'}`} style={{ color: cat?.accent }} aria-hidden="true"></i>
                         </span>
                         <span className="dk-cat-name">{cat?.name || t('uncategorized')}</span>
-                        {isTransfer(tx) && <span className="tag-muted">{t('transferTag')}</span>}
-                        {tx.splitId && <span className="tag-muted">{t('splitTag')}</span>}
                         {tripLabel(tx) && <TripTag label={tripLabel(tx)} isPrivate={!!tx.tripPrivate} privateLabel={t('tripKeptOffTag')} />}
                       </span>
                     </td>
-                    <td className="dim dk-note">{tx.note || (tx.source === 'bill' ? t('billPayment') : '')}</td>
+                    {/* the transfer and split tags sit with the note, as on the phone,
+                        so the category column has room for the name */}
+                    <td className="dim dk-note">
+                      <span className="dk-note-in">
+                        <span className="nt">{tx.note || (tx.source === 'bill' ? t('billPayment') : '')}</span>
+                        {isTransfer(tx) && <span className="tag-muted">{t('transferTag')}</span>}
+                        {tx.splitId && <span className="tag-muted">{t('splitTag')}</span>}
+                      </span>
+                    </td>
                     {showAccount && <td className="dim nowrap c-acct">{(accountById[tx.accountId] || primary)?.name || ''}</td>}
                     <td className="r dk-amt" style={{ color: tx.type === 'income' ? 'var(--credit)' : 'var(--ink)' }}>
                       {tx.type === 'income' ? '+' : '−'}
@@ -267,19 +276,9 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
 
   return (
     <div className="screen">
-      <div className="card">
-        <div className="segmented" style={{ marginBottom: scope === 'month' ? 14 : 0 }}>
-          <button type="button" className={scope === 'month' ? 'segment-active' : ''} onClick={() => setScope('month')}>
-            {t('thisMonth')}
-          </button>
-          <button type="button" className={scope === 'all' ? 'segment-active' : ''} onClick={() => setScope('all')}>
-            {t('allTime')}
-          </button>
-        </div>
-        {scope === 'month' && (
-          <PhonePeriodRow />
-        )}
-      </div>
+      {/* the scope switch, then the period row on its own, as on Bills */}
+      {segmented({ marginBottom: 0 })}
+      {scope === 'month' && <PhonePeriodRow />}
 
       <input
         type="text"
@@ -293,7 +292,7 @@ export default function Transactions({ onEditTransaction, initialCategory, initi
         <button type="button" className={filter === 'all' ? 'chip chip-active' : 'chip'} onClick={() => setFilter('all')}>
           {t('all')}
         </button>
-        {categories.map((c) => (
+        {filterCats.map((c) => (
           <button
             type="button"
             key={c.id}

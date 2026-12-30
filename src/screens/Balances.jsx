@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ask } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { latestEntry, previousEntry, todayLocalDate } from '../db.js'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
@@ -381,8 +382,8 @@ updating?.id === a.id ? (
                   <>
                     {a.type === 'savings' && (
                       <>
-                        <label className="field-label">{t('goalTarget')}</label>
-                        <input
+                        <label className="field-label" htmlFor="bal-f1">{t('goalTarget')}</label>
+                        <input id="bal-f1"
                           type="text"
                           inputMode="decimal"
                           autoComplete="off"
@@ -392,8 +393,8 @@ updating?.id === a.id ? (
                         />
                       </>
                     )}
-                    <label className="field-label">{a.type === 'debt' ? t('payOffBy') : t('goalDate')}</label>
-                    <input type="date" value={goalEdit.by} onChange={(e) => setGoalEdit({ ...goalEdit, by: e.target.value })} />
+                    <label className="field-label" htmlFor="bal-f2">{a.type === 'debt' ? t('payOffBy') : t('goalDate')}</label>
+                    <input id="bal-f2" type="date" value={goalEdit.by} onChange={(e) => setGoalEdit({ ...goalEdit, by: e.target.value })} />
                     {goalError && (
                       <p className="error-text" role="alert">
                         {goalError}
@@ -443,7 +444,7 @@ updating?.id === a.id ? (
                     <button
                       type="button"
                       className="mini-button bal-del"
-                      onClick={() => window.confirm(t('deleteBalanceConfirm').replace('{name}', a.name)) && removeBalanceAccount(a.id)}
+                      onClick={async () => (await ask({ text: t('deleteBalanceConfirm').replace('{name}', a.name), ok: t('delete') })) && removeBalanceAccount(a.id)}
                     >
                       <i className="ti ti-trash" aria-hidden="true"></i> {t('delete')}
                     </button>
@@ -469,8 +470,14 @@ updating?.id === a.id ? (
                 <p className="dk-bal-val">{money(latest.value)}</p>
                 {prev ? (
                   <p className="row-sub" style={{ color: deltaColor, margin: 0 }}>
-                    {delta > 0 ? '+' : delta < 0 ? '−' : ''}
-                    {money(Math.abs(delta))} {t('sinceLastUpdate')}
+                    {Math.round(delta * 100) === 0 ? (
+                      t('noChangeSinceUpdate')
+                    ) : (
+                      <>
+                        {delta > 0 ? '+' : '−'}
+                        {money(Math.abs(delta))} {t('sinceLastUpdate')}
+                      </>
+                    )}
                   </p>
                 ) : null}
                 {a.goal && (
@@ -501,8 +508,14 @@ updating?.id === a.id ? (
                 </div>
                 {prev && (
                   <p className="row-sub" style={{ color: deltaColor, margin: '0 0 8px' }}>
-                    {delta > 0 ? '+' : delta < 0 ? '−' : ''}
-                    {money(Math.abs(delta))} {t('sinceLastUpdate')}
+                    {Math.round(delta * 100) === 0 ? (
+                      t('noChangeSinceUpdate')
+                    ) : (
+                      <>
+                        {delta > 0 ? '+' : '−'}
+                        {money(Math.abs(delta))} {t('sinceLastUpdate')}
+                      </>
+                    )}
                   </p>
                 )}
                 {controls}

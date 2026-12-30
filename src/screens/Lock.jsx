@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getPasscode, setPasscode, getLanguage } from '../db.js'
 import { t as translate, tf } from '../i18n.js'
-import { authenticate, isFaceIdOn } from '../biometric.js'
+import { authenticate, isFaceIdOn, biometricStatus } from '../biometric.js'
 import { cloud } from '../cloud/index.js'
 import { friendlyError } from './CloudSignIn.jsx'
 import { saveDeviceDataNow } from '../deviceStore.js'
@@ -36,6 +36,14 @@ export default function Lock({ onUnlock: openApp }) {
   // pin | check | new | noAccount | clearSure
   const [step, setStep] = useState('pin')
   const faceId = isFaceIdOn()
+  // the phone's own name for it: Touch ID phones shouldn't read Face ID
+  const [bioKind, setBioKind] = useState('faceID')
+  useEffect(() => {
+    if (faceId) biometricStatus().then((b) => b.kind !== 'none' && setBioKind(b.kind))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const bioName = bioKind === 'touchID' ? 'Touch ID' : bioKind === 'opticID' ? 'Optic ID' : 'Face ID'
+  const bioIcon = bioKind === 'touchID' ? 'ti-fingerprint' : 'ti-face-id'
   const asking = useRef(false)
 
   const t = (key) => translate(lang, key)
@@ -161,7 +169,7 @@ export default function Lock({ onUnlock: openApp }) {
     <>
       {faceId && (
         <div className="faceid-glyph" aria-hidden="true">
-          <i className="ti ti-face-id"></i>
+          <i className={`ti ${bioIcon}`}></i>
         </div>
       )}
       <p className="section-title" style={{ textAlign: 'center', marginBottom: 16 }}>
@@ -193,13 +201,13 @@ export default function Lock({ onUnlock: openApp }) {
           disabled={waitLeft > 0}
         />
       )}
-      {waitLeft > 0 ? waitText() : error && <p className="error-text" style={{ textAlign: 'center' }}>{error}</p>}
+      {waitLeft > 0 ? waitText() : error && <p className="error-text" role="alert" style={{ textAlign: 'center' }}>{error}</p>}
       <button type="button" className="primary-button" onClick={() => handleUnlock()} disabled={waitLeft > 0}>
         {t('unlock')}
       </button>
       {faceId && (
         <button type="button" className="secondary-button lock-faceid" onClick={() => tryFaceId()}>
-          <i className="ti ti-face-id" aria-hidden="true"></i> {t('useFaceId')}
+          <i className={`ti ${bioIcon}`} aria-hidden="true"></i> {tf(lang, 'useFaceId', { name: bioName })}
         </button>
       )}
       <button type="button" className="forgot-link" onClick={() => setStep('check')}>

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ask } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { findImportDuplicates, getMerchantMap, rememberMerchantCategory, lookupMerchantCategory, getShopRules, matchShopRule } from '../db.js'
 import { scanImages, parseReceiptText, learnFromHistory } from '../receipt.js'
@@ -67,15 +68,20 @@ export default function ScanImport({ onConfirmed }) {
       if (!parsed.length) {
         setError(t('couldNotRead'))
       } else {
-        setResults(parsed)
+        // Add more joins the receipts already being checked; it never
+        // replaces them, or the fixes made to those would be lost.
+        setResults((rs) => [...rs, ...parsed])
         // Tell the person which of these look like something already saved.
         const flagged = await findImportDuplicates(
           parsed.map((r) => ({ date: r.date, amount: parseFloat(r.amount) || 0, note: r.merchant }))
         )
-        setResults(parsed.map((r, i) => ({ ...r, isDuplicate: flagged[i]?.isDuplicate })))
+        const dup = new Map(parsed.map((r, i) => [r.id, flagged[i]?.isDuplicate]))
+        setResults((rs) => rs.map((r) => (dup.has(r.id) ? { ...r, isDuplicate: dup.get(r.id) } : r)))
       }
     } catch {
-      setError(t('couldNotRead'))
+      // The reading files come from the internet the first time, so a first
+      // scan with no signal fails for that reason, not the picture.
+      setError(navigator.onLine === false ? t('scanNeedsInternet') : t('couldNotRead'))
     } finally {
       setScanning(false)
       e.target.value = ''
@@ -85,7 +91,19 @@ export default function ScanImport({ onConfirmed }) {
   const patch = (id, changes) => setResults((rs) => rs.map((r) => (r.id === id ? { ...r, ...changes } : r)))
   const drop = (id) => setResults((rs) => rs.filter((r) => r.id !== id))
 
+  // A second tap while the first is still saving would save everything twice.
+  const confirming = useRef(false)
   async function handleConfirmAll() {
+    if (confirming.current) return
+    confirming.current = true
+    try {
+      await confirmAll()
+    } finally {
+      confirming.current = false
+    }
+  }
+
+  async function confirmAll() {
     // A receipt needs an amount and a date (iOS's Reset empties the date,
     // and a row with no date belongs to no period).
     const ready = (r) => parseAmount(r.amount, language) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date || '')
@@ -141,7 +159,10 @@ export default function ScanImport({ onConfirmed }) {
             </span>
             <span style={{ flex: 1 }}>
               <span className="row-title" style={{ display: 'block' }}>{t('scanTitle')}</span>
-              <span className="row-sub" style={{ display: 'block', marginTop: 2 }}>{t('scanSubtitle')}</span>
+              {/* "several at once" is only true of screenshots, so it ends this row's line */}
+              <span className="row-sub" style={{ display: 'block', marginTop: 2 }}>
+                {t('scanSubtitle')} {t('scanMultipleHint')}
+              </span>
             </span>
             <i className="ti ti-chevron-right" style={{ color: 'var(--ink-3)' }} aria-hidden="true"></i>
             <input type="file" accept="image/*" multiple onChange={handleFiles} hidden />
@@ -157,9 +178,6 @@ export default function ScanImport({ onConfirmed }) {
             <i className="ti ti-chevron-right" style={{ color: 'var(--ink-3)' }} aria-hidden="true"></i>
           </button>
         </div>
-        <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-          {t('scanMultipleHint')}
-        </p>
       </div>
     )
   }
@@ -331,9 +349,9 @@ export default function ScanImport({ onConfirmed }) {
           type="button"
           className="secondary-button"
           style={{ flex: 1 }}
-          onClick={() => {
+          onClick={async () => {
             // every checked receipt goes, so ask first
-            if (!window.confirm(t('discardScans'))) return
+            if (!(await ask({ text: t('discardScans'), ok: t('discard') }))) return
             setResults([])
             setError('')
           }}

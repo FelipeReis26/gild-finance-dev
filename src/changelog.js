@@ -1,6 +1,29 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.12.1',
+    summary: 'Home bills stay off your trips',
+    changes: [
+      'Each spending category has a Never trip spending switch in Settings under Categories. Rent, Utilities, Streaming, Credit Card and Health start with it on',
+      'Payments in those categories never count on a trip and never go to Itinerate. Trips that already had them are sent again without them'
+    ]
+  },
+  {
+    version: '2.12.0',
+    summary: 'A smoother app everywhere',
+    changes: [
+      'Questions like Discard your changes or Sign out now open in a Gild box that matches the app. Cancel is always the button on the left',
+      'Forms only ask before closing when you actually changed something. When they close they fade away the way they opened',
+      'Every Settings field saves on its own and shows Saved. Pay day and the account balance no longer have a Save button',
+      'Saving without an amount points at the amount field and says what to fix',
+      'The balance prompt on the Dashboard has Not now, and the Add to Home Screen tip is a card you can close',
+      'Back to today shows on the desktop period row too. Bills tiles show how many bills each total covers',
+      'Apple Pay payments show when they were made under the shop name, and a foreign one shows its amount in euros',
+      'A charge you remove from Bills stays gone, a typed exchange rate is the one that saves, and an import that fails says so',
+      'Toasts and dialogs on desktop sit in the middle of the page beside the sidebar, and every screen keeps one filled gold button'
+    ]
+  },
+  {
     version: '2.11.0',
     summary: 'Delete your account from the app',
     changes: [

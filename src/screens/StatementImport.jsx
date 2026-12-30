@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { ask } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
+import { isNativeApp } from '../deviceStore.js'
 import { detectStatement, detectPdfStatement, suggestAccount, prepareImport, importCategories } from '../statements.js'
 import { pdfLines } from '../pdfText.js'
 import { importStatementRows, anchorFromStatement, anchorCheckedAt, getShopRules } from '../db.js'
@@ -80,22 +82,29 @@ export default function StatementImport({ onDone, onCancel }) {
     if (unpicked.length > 0) {
       const name = [...new Set(unpicked.map((r) => catById[neutral(r.type)]?.name).filter(Boolean))].join(' / ')
       const key = unpicked.length === 1 ? 'importUnpickedConfirmOne' : 'importUnpickedConfirm'
-      if (!window.confirm(tf(language, key, { n: unpicked.length, name }))) return
+      if (!(await ask({ text: tf(language, key, { n: unpicked.length, name }), ok: t('addAnyway'), danger: false }))) return
     }
     setBusy(true)
-    const rows = fresh.map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
-    // payments logged in another currency, now at the bank's own figure
-    const fixes = prep.rows.filter((r) => r.status === 'duplicate' && r.fixAmount > 0)
-    const res = await importStatementRows([...rows, ...fixes])
-    // The statement's closing balance becomes the account's balance, unless
-    // the account already has a newer one (an older statement imported late).
-    const acct = accounts.find((a) => a.id === accountId)
-    const endB = parsed?.endBalance
-    const known = anchorCheckedAt(acct?.anchor)
-    if (acct && endB && (!known || endB.date >= known)) await updateAccount(acct.id, { anchor: anchorFromStatement(endB) })
-    await refresh()
-    setResult(res)
-    setBusy(false)
+    setError('')
+    try {
+      const rows = fresh.map((r) => ({ ...r, categoryId: overrides[r.key] || r.categoryId || neutral(r.type) }))
+      // payments logged in another currency, now at the bank's own figure
+      const fixes = prep.rows.filter((r) => r.status === 'duplicate' && r.fixAmount > 0)
+      const res = await importStatementRows([...rows, ...fixes])
+      // The statement's closing balance becomes the account's balance, unless
+      // the account already has a newer one (an older statement imported late).
+      const acct = accounts.find((a) => a.id === accountId)
+      const endB = parsed?.endBalance
+      const known = anchorCheckedAt(acct?.anchor)
+      if (acct && endB && (!known || endB.date >= known)) await updateAccount(acct.id, { anchor: anchorFromStatement(endB) })
+      await refresh()
+      setResult(res)
+    } catch {
+      // Add stays usable rather than spinning for ever
+      setError(t('importAddFailed'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   // --- step 1: choose a file -------------------------------------------------
@@ -105,7 +114,7 @@ export default function StatementImport({ onDone, onCancel }) {
         <div className="card scan-drop">
           <i className="ti ti-file-spreadsheet scan-icon" aria-hidden="true"></i>
           <p className="section-title">{t('importTitle')}</p>
-          <p className="muted center">{t('importSubtitle')}</p>
+          <p className="muted center">{t(isNativeApp ? 'importSubtitle' : 'importSubtitleWeb')}</p>
           <p className="muted center" style={{ fontSize: 12 }}>
             {t('importFormats')}
           </p>
@@ -307,6 +316,11 @@ export default function StatementImport({ onDone, onCancel }) {
         ))}
       </div>
 
+      {error && (
+        <p className="error-text" role="alert" style={{ margin: '0 4px' }}>
+          {error}
+        </p>
+      )}
       <button type="button" className="primary-button" onClick={add} disabled={busy || (prep.counts.new === 0 && !prep.counts.fixes)}>
         {prep.counts.new === 0
           ? prep.counts.fixes

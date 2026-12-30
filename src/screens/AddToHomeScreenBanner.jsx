@@ -37,41 +37,13 @@ export default function AddToHomeScreenBanner() {
     setShow(false)
   }
 
+  // A card at the top of the Dashboard, under the top bar, so it scrolls
+  // away with the page instead of covering the menu button.
   return (
-    <div
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 10,
-        background: 'var(--plate-2)',
-        borderBottom: '1px solid var(--rule-soft)',
-        padding: '14px 16px',
-        paddingTop: 'calc(14px + env(safe-area-inset-top))',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12
-      }}
-    >
-      <i className="ti ti-square-rounded-plus" style={{ fontSize: 22, color: 'var(--text-secondary)', flexShrink: 0 }} aria-hidden="true"></i>
-      <p style={{ flex: 1, fontSize: 13, margin: 0, color: 'var(--text-primary)', lineHeight: 1.35 }}>
-        {t('a2hsMessage')}
-      </p>
-      <button
-        type="button"
-        onClick={handleDismiss}
-        aria-label={t('dismiss')}
-        style={{
-          background: 'none',
-          border: 'none',
-          color: 'var(--text-secondary)',
-          fontSize: 18,
-          padding: 4,
-          cursor: 'pointer',
-          flexShrink: 0
-        }}
-      >
+    <div className="card a2hs-card">
+      <i className="ti ti-square-rounded-plus" aria-hidden="true"></i>
+      <p>{t('a2hsMessage')}</p>
+      <button type="button" className="mini-button a2hs-x" onClick={handleDismiss} aria-label={t('dismiss')}>
         <i className="ti ti-x" aria-hidden="true"></i>
       </button>
     </div>

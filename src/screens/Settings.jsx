@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ask } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { isNativeApp, saveBackupFile } from '../deviceStore.js'
 import { currencyOptions, iconOptions, exportBackup, importBackup, summarizeBackup, findImportDuplicates, cleanImportRows, getPasscode, setPasscode, clearPasscode, normalizePayRule, accountBalance, anchorFromReal, accountRole, todayLocalDate, isExcludedFromTotals } from '../db.js'
@@ -9,6 +10,7 @@ import { reminderPermission, askReminderPermission } from '../reminders.js'
 import { getReminderSettings, setReminderSettings } from '../db.js'
 import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
+import { neverOnTrip } from '../tripSpend.js'
 import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
 import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
 import PinField, { WRONG_MS } from '../components/PinField.jsx'
@@ -95,6 +97,7 @@ function CloudScreen({ onBack, t }) {
   const [changing, setChanging] = useState(false)
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
+  const [signInRound, setSignInRound] = useState(0)
   const [busy, setBusy] = useState(false)
   const [, tick] = useState(0)
   useEffect(() => {
@@ -106,7 +109,13 @@ function CloudScreen({ onBack, t }) {
   const ago = (at) => {
     if (!at) return t('notYet')
     const mins = Math.floor((Date.now() - at) / 60000)
-    return mins < 1 ? t('justNow') : tf(language, 'minutesAgo', { n: mins })
+    if (mins < 1) return t('justNow')
+    if (mins === 1) return t('minuteAgo')
+    if (mins < 60) return tf(language, 'minutesAgo', { n: mins })
+    const hours = Math.floor(mins / 60)
+    if (hours === 1) return t('hourAgo')
+    if (hours < 24) return tf(language, 'hoursAgo', { n: hours })
+    return new Date(at).toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
   }
   const stateText = { syncing: t('syncSyncing'), offline: t('syncOffline'), error: t('syncError') }[status.state]
   const run = (fn) => async () => {
@@ -140,9 +149,12 @@ function CloudScreen({ onBack, t }) {
           )}
           <CloudSignIn
             inline
+            // a new key starts it again at sign in, not at the Upload step
+            key={signInRound}
             onDone={async (r) => {
               if (!r?.skipped) return setMsg('')
               await cloud.signOut()
+              setSignInRound((n) => n + 1)
               setMsg(t('notNowSignedOut'))
             }}
           />
@@ -203,12 +215,12 @@ function CloudScreen({ onBack, t }) {
               // The website clears its copy on sign out, so it asks first,
               // and again if the last changes couldn't reach the server.
               if (isNativeApp) return cloud.signOut()
-              if (!window.confirm(t('signOutConfirm'))) return
+              if (!(await ask({ text: t('signOutConfirm'), ok: t('signOut') }))) return
               try {
                 await cloud.signOut({ clearLocal: true, keepUnsynced: true })
               } catch (err) {
                 if (err?.code !== 'unsynced') throw err
-                if (!window.confirm(t('signOutUnsynced'))) return
+                if (!(await ask({ text: t('signOutUnsynced'), ok: t('signOut') }))) return
                 await cloud.signOut({ clearLocal: true })
               }
               window.location.reload()
@@ -425,16 +437,20 @@ function PayDayScreen({ onBack, t }) {
     })
   }))
 
-  async function handleSave() {
-    if (mode === 'lastWeekday') await changePayDay({ type: 'lastWeekday', weekday: Number(weekday) })
-    else if (mode === 'lastWorkingDay') await changePayDay({ type: 'lastWorkingDay' })
+  // Option A from the 30 Dec board: no Save button. Picking a type or a
+  // weekday saves straight away, the day of the month saves when you leave
+  // the field, and the Saved tick shows next to whatever changed.
+  async function save(next, tick) {
+    const m = next.mode ?? mode
+    if (m === 'lastWeekday') await changePayDay({ type: 'lastWeekday', weekday: Number(next.weekday ?? weekday) })
+    else if (m === 'lastWorkingDay') await changePayDay({ type: 'lastWorkingDay' })
     else {
       // the field shows the day that was actually saved (45 becomes 31)
-      const saved = normalizePayRule({ type: 'day', day: value })
+      const saved = normalizePayRule({ type: 'day', day: next.value ?? value })
       setValue(String(saved.day))
       await changePayDay(saved)
     }
-    flashSaved()
+    flashSaved(tick)
   }
 
   return (
@@ -445,15 +461,22 @@ function PayDayScreen({ onBack, t }) {
         <p className="muted" style={{ marginTop: 0, marginBottom: 14, fontSize: 13 }}>
           {t('payDayNote')}
         </p>
-        <LabelRow label={t('type')} htmlFor="payday-type" saved={savedTick && mode === 'lastWorkingDay'} savedText={t('saved')} />
-        <select id="payday-type" value={mode} onChange={(e) => setMode(e.target.value)}>
+        <LabelRow label={t('type')} htmlFor="payday-type" saved={savedTick === 'type'} savedText={t('saved')} />
+        <select
+          id="payday-type"
+          value={mode}
+          onChange={(e) => {
+            setMode(e.target.value)
+            save({ mode: e.target.value }, 'type')
+          }}
+        >
           <option value="day">{t('payDayModeDay')}</option>
           <option value="lastWeekday">{t('payDayModeLastWeekday')}</option>
           <option value="lastWorkingDay">{t('payDayModeLastWorking')}</option>
         </select>
         {mode === 'day' && (
           <>
-            <LabelRow label={t('payDayField')} htmlFor="payday-day" saved={!!savedTick} savedText={t('saved')} />
+            <LabelRow label={t('payDayField')} htmlFor="payday-day" saved={savedTick === 'day'} savedText={t('saved')} />
             <input
               id="payday-day"
               type="number"
@@ -462,13 +485,26 @@ function PayDayScreen({ onBack, t }) {
               max="31"
               value={value}
               onChange={(e) => setValue(e.target.value)}
+              onBlur={() => {
+                const rule = normalizePayRule(payDay)
+                const next = normalizePayRule({ type: 'day', day: value })
+                if (rule.type === 'day' && rule.day === next.day) return setValue(String(next.day))
+                save({}, 'day')
+              }}
             />
           </>
         )}
         {mode === 'lastWeekday' && (
           <>
-            <LabelRow label={t('weekday')} htmlFor="payday-weekday" saved={!!savedTick} savedText={t('saved')} />
-            <select id="payday-weekday" value={weekday} onChange={(e) => setWeekday(e.target.value)}>
+            <LabelRow label={t('weekday')} htmlFor="payday-weekday" saved={savedTick === 'weekday'} savedText={t('saved')} />
+            <select
+              id="payday-weekday"
+              value={weekday}
+              onChange={(e) => {
+                setWeekday(e.target.value)
+                save({ weekday: e.target.value }, 'weekday')
+              }}
+            >
               {weekdays.map((w) => (
                 <option key={w.dow} value={w.dow}>
                   {w.label}
@@ -477,9 +513,6 @@ function PayDayScreen({ onBack, t }) {
             </select>
           </>
         )}
-        <button type="button" className="primary-button" onClick={handleSave}>
-          {t('save')}
-        </button>
         <p className="muted" style={{ marginTop: 14, marginBottom: 0, fontSize: 13 }}>
           {t('payDayCurrent')}: {periodLabel}
         </p>
@@ -534,15 +567,22 @@ function AccountCard({ account, t }) {
             className="mini-button"
             style={{ marginLeft: 8 }}
             aria-label={t('delete')}
-            onClick={() => window.confirm(t('deleteAccountConfirm').replace('{name}', account.name)) && removeAccount(account.id)}
+            onClick={async () => (await ask({ text: t('deleteAccountConfirm').replace('{name}', account.name), ok: t('delete') })) && removeAccount(account.id)}
           >
             <i className="ti ti-trash" aria-hidden="true"></i>
           </button>
         )}
       </div>
 
-      <label className="field-label">{t('accountRole')}</label>
-      <select value={role} onChange={(e) => updateAccount(account.id, { role: e.target.value })}>
+      <LabelRow label={t('accountRole')} htmlFor={`set-f1-${account.id}`} saved={savedField === 'role'} savedText={t('saved')} />
+      <select
+        id={`set-f1-${account.id}`}
+        value={role}
+        onChange={async (e) => {
+          await updateAccount(account.id, { role: e.target.value })
+          flashSaved('role')
+        }}
+      >
         <option value="spending">{t('roleSpending')}</option>
         <option value="savings">{t('roleSavings')}</option>
         <option value="card">{t('roleCard')}</option>
@@ -550,17 +590,45 @@ function AccountCard({ account, t }) {
       <p className="row-sub" style={{ margin: '-6px 0 12px' }}>{t('roleNote')}</p>
 
       <label className="row gap checkbox-row" style={{ margin: '0 0 12px', fontSize: 14 }}>
-        <input type="checkbox" checked={Boolean(anchor?.enabled)} onChange={(e) => saveAnchor(e.target.checked)} />
+        <input type="checkbox" checked={Boolean(anchor?.enabled)} onChange={(e) => saveAnchor(e.target.checked, 'track')} />
         {t('trackBalance')}
+        <span className={`saved-tick ${savedField === 'track' ? 'is-on' : ''}`} role="status" style={{ marginLeft: 'auto' }}>
+          {savedField === 'track' && (
+            <>
+              <i className="ti ti-check" aria-hidden="true"></i>
+              {t('saved')}
+            </>
+          )}
+        </span>
       </label>
 
       <LabelRow label={t('cashOpeningValue')} htmlFor={`acct-open-${account.id}`} saved={savedField === 'opening'} savedText={t('saved')} />
-      <input id={`acct-open-${account.id}`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={opening} onChange={(e) => setOpening(e.target.value)} />
-      <label className="field-label">{t('cashOpeningDate')}</label>
-      <input type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
-      <button type="button" className="primary-button" onClick={() => saveAnchor(anchor?.enabled ?? true, 'opening')}>
-        {t('save')}
-      </button>
+      <input
+        id={`acct-open-${account.id}`}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder="0.00"
+        value={opening}
+        onChange={(e) => setOpening(e.target.value)}
+        onBlur={() => {
+          const v = parseAmount(opening, language) || 0
+          if (anchor && v === anchor.openingValue) return
+          saveAnchor(anchor?.enabled ?? true, 'opening')
+        }}
+      />
+      <LabelRow label={t('cashOpeningDate')} htmlFor={`set-f2-${account.id}`} saved={savedField === 'date'} savedText={t('saved')} />
+      <input
+        id={`set-f2-${account.id}`}
+        type="date"
+        value={openingDate}
+        onChange={(e) => setOpeningDate(e.target.value)}
+        onBlur={() => {
+          if (!openingDate || (anchor && openingDate === anchor.openingDate)) return
+          saveAnchor(anchor?.enabled ?? true, 'date')
+        }}
+        style={{ marginBottom: 0 }}
+      />
 
       {rb && (
         <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--rule-soft)' }}>
@@ -569,8 +637,8 @@ function AccountCard({ account, t }) {
             {t('cashBalance')}: <strong style={{ color: 'var(--ink)' }}>{money(rb.balance)}</strong>
             <span className="muted"> · {t('cashSince')} {new Date(rb.since + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })} · {rb.counted} {t('cashCounted')}</span>
           </p>
-          <label className="field-label">{t('cashRealValue')}</label>
-          <input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={reconcile} onChange={(e) => setReconcile(e.target.value)} />
+          <label className="field-label" htmlFor={`set-f3-${account.id}`}>{t('cashRealValue')}</label>
+          <input id={`set-f3-${account.id}`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={reconcile} onChange={(e) => setReconcile(e.target.value)} />
           {diff !== null && (
             <p className="row-sub" style={{ margin: '-6px 0 12px', color: Math.abs(diff) < 0.005 ? 'var(--credit)' : 'var(--danger-text)' }}>
               {Math.abs(diff) < 0.005 ? t('cashMatches') : `${money(Math.abs(diff))} ${t('cashUnaccounted')}`}
@@ -588,6 +656,7 @@ function AccountCard({ account, t }) {
               setOpeningDate(next.openingDate)
               setReconcile('')
               updateAccount(account.id, { anchor: next })
+              flashSaved('opening')
             }}
           >
             {t('cashReAnchor')}
@@ -630,8 +699,8 @@ function CashScreen({ onBack, t }) {
       ))}
 
       <div className="card">
-        <label className="field-label">{t('addAccount')}</label>
-        <input type="text" placeholder={t('newAccountName')} value={newName} onChange={(e) => setNewName(e.target.value)} />
+        <label className="field-label" htmlFor="set-f4">{t('addAccount')}</label>
+        <input id="set-f4" type="text" placeholder={t('newAccountName')} value={newName} onChange={(e) => setNewName(e.target.value)} />
         <button
           type="button"
           className="secondary-button"
@@ -823,7 +892,7 @@ function CategoriesScreen({ onBack, t }) {
   async function handleRemove(cat) {
     const inUse = transactions.some((tx) => tx.categoryId === cat.id)
     if (inUse) {
-      const ok = window.confirm(t('archiveCategoryConfirm').replace('{name}', cat.name))
+      const ok = await ask({ text: t('archiveCategoryConfirm').replace('{name}', cat.name), ok: t('archive') })
       if (!ok) return
     }
     await removeCategory(cat.id)
@@ -935,10 +1004,10 @@ function CategoriesScreen({ onBack, t }) {
               )}
               {debtAccounts.length > 0 && (
                 <>
-                  <label className="field-label" style={{ marginTop: 10 }}>
+                  <label className="field-label" htmlFor={`set-f5-${c.id}`} style={{ marginTop: 10 }}>
                     {t('linkedBalance')}
                   </label>
-                  <select
+                  <select id={`set-f5-${c.id}`}
                     value={c.linkedBalanceAccountId || ''}
                     onChange={(e) => editCategory(c.id, { linkedBalanceAccountId: e.target.value || null })}
                     style={{ marginBottom: c.linkedBalanceAccountId ? 6 : 0 }}
@@ -977,6 +1046,26 @@ function CategoriesScreen({ onBack, t }) {
             <p className="row-sub" style={{ margin: '4px 0 0', color: 'var(--ink-3)', fontSize: 12 }}>
               {c.transfer ? t('excludeAlwaysTransfer') : t('excludeFromTotalsNote')}
             </p>
+          )}
+
+          {/* Home bills that land on trip dates weren't spent there. Only
+              spending can be on a trip, and a category already left out of
+              the totals never is, so the switch shows on the rest. */}
+          {showBudget && !isExcludedFromTotals(c) && (
+            <div className="cat-switch-row">
+              <div>
+                <p className="row-title" id={`never-trip-${c.id}`}>{t('neverTripTitle')}</p>
+                <p className="row-sub">{t('neverTripSub')}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={neverOnTrip(c)}
+                aria-labelledby={`never-trip-${c.id}`}
+                className={`switch${neverOnTrip(c) ? ' is-on' : ''}`}
+                onClick={() => editCategory(c.id, { neverTrip: !neverOnTrip(c) })}
+              ></button>
+            </div>
           )}
         </div>
         <button type="button" className="mini-button" onClick={() => handleRemove(c)}>
@@ -1168,8 +1257,8 @@ function TripsyScreen({ onBack, t }) {
           <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
             {t('tripsyIntro')}
           </p>
-          <label className="field-label">{t('tripsyKey')}</label>
-          <input
+          <label className="field-label" htmlFor="set-f6">{t('tripsyKey')}</label>
+          <input id="set-f6"
             type="password"
             autoComplete="off"
             autoCapitalize="off"
@@ -1197,7 +1286,7 @@ function TripsyScreen({ onBack, t }) {
             <button type="button" className="mini-button" disabled={tripsy.loading} onClick={() => refreshTripsy({ force: true })}>
               {tripsy.loading ? t('tripsyConnecting') : t('tripsyRefresh')}
             </button>
-            <button type="button" className="mini-button" onClick={disconnectTripsy}>
+            <button type="button" className="mini-button" onClick={async () => (await ask({ text: t('tripsyDisconnectConfirm'), ok: t('tripsyDisconnect') })) && disconnectTripsy()}>
               {t('tripsyDisconnect')}
             </button>
           </div>
@@ -1233,7 +1322,7 @@ function TripsyScreen({ onBack, t }) {
                       </p>
                       <p className="row-sub">{sub}</p>
                     </div>
-                    <span className="pill-muted">{share.split ? `${Math.round(share.split * 100)}%` : '—'}</span>
+                    {share.split ? <span className="pill-muted">{`${Math.round(share.split * 100)}%`}</span> : null}
                   </div>
                   {future && goals.length > 0 && (
                     <label className="field-label" style={{ marginTop: 10 }}>
@@ -1318,10 +1407,10 @@ function TripSendCard({ t }) {
         <>
           {showKeyField ? (
             <>
-              <label className="field-label" style={{ marginTop: 14 }}>
+              <label className="field-label" htmlFor="set-f7" style={{ marginTop: 14 }}>
                 {t('tripsySendKey')}
               </label>
-              <input
+              <input id="set-f7"
                 type="password"
                 autoComplete="off"
                 autoCapitalize="off"

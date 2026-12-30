@@ -21,7 +21,11 @@ export default function PaydayPlan({ onDone, onCancel }) {
     []
   )
 
-  const [income, setIncome] = useState(String(Math.round(plan.income)))
+  // A guess is rounded to whole euros. The salary that actually came in is
+  // kept to the cent, or the plan's sums end up slightly off.
+  const [income, setIncome] = useState(() =>
+    plan.incomeIsEstimate || Number.isInteger(plan.income) ? String(Math.round(plan.income)) : plan.income.toFixed(2)
+  )
   const [aside, setAside] = useState(() => Object.fromEntries(plan.setAside.map(({ bill }) => [bill.id, String(bill.amount)])))
   const [limits, setLimits] = useState(() =>
     Object.fromEntries(plan.limits.map((c) => [c.id, c.monthlyBudget == null ? '' : String(c.monthlyBudget)]))

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import AddToHomeScreenBanner from './AddToHomeScreenBanner.jsx'
 import { updateWidgets, widgetSummary, widgetFiguresHidden } from '../widgets.js'
 import { useApp } from '../context/AppContext.jsx'
 import BreakdownRing from '../components/BreakdownRing.jsx'
@@ -430,12 +431,14 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
               </p>
               <p className="goal-line">
                 {p.reached
-                  ? `${t('byDate')} ${byLabel}`
+                  ? ''
                   : p.paydaysLeft === 0
-                    ? `${t('goalPastDate')} · ${t('byDate')} ${byLabel}`
+                    ? `${t('goalPastDate')} · `
                     : p.hasBill && p.onTrack
-                    ? `${money(p.perPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`
-                    : `${t('needs')} ${money(p.neededPerPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · ${t('byDate')} ${byLabel}`}
+                    ? `${money(p.perPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · `
+                    : `${t('needs')} ${money(p.neededPerPayday)} ${t('eachPayday')} · ${p.paydaysLeft} ${t('toGo')} · `}
+                {/* "by 30 Jun" stays together, so the line breaks before it */}
+                <span className="nowrap">{`${t('byDate')} ${byLabel}`}</span>
               </p>
               {p.high != null && !p.reached && (
                 <p className="goal-line" style={{ color: 'var(--ink-3)' }}>{tf(language, 'goalFromHigh', { amount: money(p.high) })}</p>
@@ -814,6 +817,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
 
   return (
     <div className="screen" {...swipe}>
+      {/* iPhone Safari only, until it's dismissed */}
+      <AddToHomeScreenBanner />
       <PhonePeriodRow />
 
       {promptCards}
@@ -920,6 +925,8 @@ function CategoryRow({ c, money, t, onSelectCategory }) {
   )
 }
 
+const BALANCE_SKIP = 'gild_balance_prompt_skipped'
+
 // "What's in {account} now?": shown above the dial when a bank balance is
 // more than a few days old (or was never set). One figure from the bank app
 // re-anchors the account from today.
@@ -928,7 +935,26 @@ function BalancePrompt({ row, account, money, shortDate, language, t }) {
   const [value, setValue] = useState('')
   // "1,205.38" used to read as 1.205: the first comma became the point
   const real = parseAmount(value, language)
-  if (!account) return null
+  // Not now hides it until this balance is replaced and goes stale again.
+  // Kept on this device only.
+  const skipKey = `${account?.id}|${row.checkedAt || 'never'}`
+  const [skipped, setSkipped] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(BALANCE_SKIP) || '[]').includes(skipKey)
+    } catch {
+      return false
+    }
+  })
+  const notNow = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem(BALANCE_SKIP) || '[]').filter((k) => !k.startsWith(`${account.id}|`))
+      localStorage.setItem(BALANCE_SKIP, JSON.stringify([...list, skipKey]))
+    } catch {
+      // private mode: it just hides for now
+    }
+    setSkipped(true)
+  }
+  if (!account || skipped) return null
   const save = () => {
     if (isNaN(real)) return
     updateAccount(account.id, { anchor: anchorFromReal(account, real, transactions, accounts) })
@@ -947,7 +973,7 @@ function BalancePrompt({ row, account, money, shortDate, language, t }) {
         </div>
       </div>
       <form
-        className="balance-prompt-field"
+        className="balance-prompt-field with-not-now"
         onSubmit={(e) => {
           e.preventDefault()
           save()
@@ -961,6 +987,9 @@ function BalancePrompt({ row, account, money, shortDate, language, t }) {
           placeholder={row.missing ? '0.00' : money(row.balance)}
           aria-label={tf(language, 'balanceNowTitle', { name: row.name })}
         />
+        <button type="button" className="mini-button quiet" onClick={notNow}>
+          {t('notNow')}
+        </button>
         <button type="submit" className="mini-button is-gold" disabled={isNaN(real)}>
           {t('save')}
         </button>

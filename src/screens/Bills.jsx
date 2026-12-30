@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ask, splitQuestion } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
-import { billDateWithinPeriod, billAppliesTo, todayLocalDate, findSubscriptions, getHiddenSubscriptions, setSubscriptionHidden, isHiddenSubscription } from '../db.js'
+import { billDateWithinPeriod, billAppliesTo, todayLocalDate, findSubscriptions, getHiddenSubscriptions, getNotBills, setNotBill, isHiddenSubscription } from '../db.js'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead, PeriodNav, PhonePeriodRow } from '../components/PeriodNav.jsx'
@@ -11,13 +12,17 @@ function ChargeSuggestions() {
   const { transactions, bills, categories, addBillFromCharge, currency, language, t } = useApp()
   const [hidden, setHidden] = useState(null)
   const [busy, setBusy] = useState(null)
+  // Hidden here: anything said not to be a bill, and anything hidden from
+  // Subscriptions (not a repeat charge at all, so not a bill either).
+  const [notBills, setNotBills] = useState([])
   useEffect(() => {
     getHiddenSubscriptions().then(setHidden)
+    getNotBills().then(setNotBills)
   }, [])
   const found = useMemo(() => findSubscriptions(transactions, bills, todayLocalDate(), categories), [transactions, bills, categories])
   if (!hidden) return null
   // monthly only: a bill is once a month
-  const list = found.filter((s) => s.status === 'active' && s.cadence === 'monthly' && !s.billId && !isHiddenSubscription(s, hidden))
+  const list = found.filter((s) => s.status === 'active' && s.cadence === 'monthly' && !s.billId && !isHiddenSubscription(s, [...hidden, ...notBills]))
   if (!list.length) return null
   const money = (v) => formatMoney(language, currency, v, { decimals: 2 })
   const shortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })
@@ -50,7 +55,7 @@ function ChargeSuggestions() {
               type="button"
               className="mini-button"
               aria-label={tf(language, 'notABillFor', { name: s.name })}
-              onClick={async () => setHidden(await setSubscriptionHidden(s.key, true))}
+              onClick={async () => setNotBills(await setNotBill(s.key))}
             >
               <i className="ti ti-x" aria-hidden="true"></i>
             </button>
@@ -104,6 +109,8 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
   // What was paid for the paid ones and the usual amount for the rest, the
   // same sum the rows add up to (and the desktop totals use).
   const total = rows.reduce((sum, r) => sum + (r.payment ? r.paidAmount : r.b.amount), 0)
+  const dueTotal = rows.reduce((sum, r) => sum + (r.payment ? 0 : r.b.amount), 0)
+  const billCount = (n) => (n === 1 ? t('dkBillsOne') : tf(language, 'dkBillsN', { n }))
   const desktop = useDesktop()
 
   // A bill whose amount changes asks what was paid before it's marked.
@@ -157,8 +164,11 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
     return tf(language, diff > 0 ? 'moreThanUsual' : 'lessThanUsual', { amount: money(Math.abs(diff)) })
   }
 
-  const confirmRemove = (b) => {
-    if (window.confirm(`${t('confirmDeleteBill')} (${b.name})`)) removeBill(b.id)
+  const confirmRemove = async (b) => {
+    // the bill's name goes at the end of the line under the question
+    const q = splitQuestion(t('confirmDeleteBill'))
+    const sub = q.sub ? q.sub.replace(/\.?\s*$/, ` (${b.name}).`) : b.name
+    if (await ask({ title: q.title, sub, ok: t('remove') })) removeBill(b.id)
   }
 
   if (desktop) {
@@ -171,7 +181,16 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
     return (
       <div className="screen">
         <PageHead title={t('navBills')}>
-          <PeriodNav />
+          {/* Plan this pay sits up here, so all three tiles below have room
+              for their figure */}
+          <div className="dk-head-tools">
+            {onPlan && (
+              <button type="button" className="secondary-button dk-inline-btn" onClick={onPlan}>
+                <i className="ti ti-calendar-dollar" aria-hidden="true"></i> {t('dkPlanShort')}
+              </button>
+            )}
+            <PeriodNav />
+          </div>
         </PageHead>
         <ChargeSuggestions />
         <div className="dk-totals">
@@ -187,16 +206,9 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
               {count(paidRows.length)} · {money(sum(paidRows))}
             </p>
           </div>
-          <div className="dk-tile dk-tile-split">
-            <div>
-              <p className="l">{t('dkThisPeriod')}</p>
-              <p className="v">{money(sum(rows))}</p>
-            </div>
-            {onPlan && (
-              <button type="button" className="secondary-button dk-inline-btn" onClick={onPlan}>
-                <i className="ti ti-calendar-dollar" aria-hidden="true"></i> {t('dkPlanShort')}
-              </button>
-            )}
+          <div className="dk-tile">
+            <p className="l">{t('dkThisPeriod')}</p>
+            <p className="v">{money(sum(rows))}</p>
           </div>
         </div>
         <section className="dk-pane dk-pane-table">
@@ -307,13 +319,16 @@ export default function Bills({ onAddBill, onEditBill, onPlan }) {
       <ChargeSuggestions />
 
       <div className="grid-2">
+        {/* the amount first, since that's what you plan around */}
         <div className="tile">
           <p className="label">{t('stillDue')}</p>
-          <p className="tile-number">{dueCount}</p>
+          <p className="tile-number">{money(dueTotal)}</p>
+          <p className="tile-sub">{billCount(dueCount)}</p>
         </div>
         <div className="tile">
           <p className="label">{t('totalMonthly')}</p>
           <p className="tile-number">{money(total)}</p>
+          <p className="tile-sub">{billCount(rows.length)}</p>
         </div>
       </div>
 

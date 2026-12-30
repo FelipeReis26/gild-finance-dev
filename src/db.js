@@ -29,6 +29,7 @@ const KEYS = {
   accounts: 'ft_accounts',
   a2hsDismissed: 'ft_a2hs_dismissed',
   hiddenSubscriptions: 'ft_hidden_subscriptions',
+  notBills: 'ft_not_bills',
   reminders: 'ft_reminders',
   plans: 'ft_plans',
   tripsy: 'ft_tripsy',
@@ -39,7 +40,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.11.0'
+const APP_VERSION = '2.12.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -2181,6 +2182,20 @@ export async function setSubscriptionHidden(key, hidden) {
   if (hidden) list.add(key)
   else list.delete(key)
   save(KEYS.hiddenSubscriptions, [...list])
+  return [...list]
+}
+
+// Repeat charges the person has said aren't bills (the × on Bills). Kept
+// apart from the hidden subscriptions, so saying a charge isn't a bill
+// doesn't also take it off Subscriptions.
+export async function getNotBills() {
+  return load(KEYS.notBills, [])
+}
+
+export async function setNotBill(key) {
+  const list = new Set(load(KEYS.notBills, []))
+  list.add(key)
+  save(KEYS.notBills, [...list])
   return [...list]
 }
 

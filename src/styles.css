@@ -2113,6 +2113,11 @@ html:has(.is-desktop)::-webkit-scrollbar-thumb:hover { background: rgba(237, 235
 html.dk-locked {
   overflow: hidden;
 }
+/* The scrollbar's room is kept while a dialog locks the page, so the page
+   behind doesn't shift sideways as the dialog opens and closes. */
+html:has(.is-desktop) {
+  scrollbar-gutter: stable;
+}
 
 /* --- sidebar --- */
 .dk-side {
@@ -2671,7 +2676,7 @@ html.dk-locked {
   position: absolute;
   inset: 0;
   background: rgba(4, 6, 8, 0.66);
-  animation: dk-fade 0.16s ease-out;
+  animation: dk-fade 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .dk-dialog {
   position: relative;
@@ -2684,7 +2689,7 @@ html.dk-locked {
   border-radius: 22px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
   padding: 22px 24px 20px;
-  animation: dk-rise 0.18s ease-out;
+  animation: dk-rise 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .dk-dialog.is-wide {
   width: 720px;
@@ -3963,8 +3968,33 @@ button.tx-row {
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 /* toasts sit above the round button rather than over it */
-.app-shell:has(> .fab) .toast-bar {
-  bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+/* Undo and the notices, one above the other. On the phone they sit above
+   the round + button, a form's Save bar or the plan footer, and under the
+   open menu. */
+.toast-stack {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  max-width: 448px;
+  margin: 0 auto;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast-stack > * {
+  pointer-events: auto;
+}
+.app-shell.is-desktop .toast-stack {
+  z-index: 20;
+}
+.app-shell:has(> .fab) .toast-stack {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
+.app-shell:not(.is-desktop):has(.save-bar, .plan-footer) .toast-stack {
+  bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 /* Dashboard accounts list: a row that opens to show its sum. */
@@ -4003,4 +4033,351 @@ button.free-acct:first-child {
 }
 .acct-maths p.sum {
   color: var(--ink-2);
+}
+
+/* ---- 30 Dec 2026 visual pass (mock board ui-pass-4) ---- */
+
+/* 1. The chosen side of a switch wears the chosen chip look. On Add
+   transaction Expense keeps bronze and Income keeps sage. */
+.segmented button.segment-active {
+  background: rgba(201, 169, 106, 0.14);
+  box-shadow: inset 0 0 0 1px var(--gold);
+  color: var(--gold-light);
+  font-weight: 600;
+}
+.segmented button.segment-active.is-exp {
+  background: rgba(210, 165, 120, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(210, 165, 120, 0.75);
+  color: var(--debit);
+}
+.segmented button.segment-active.is-inc {
+  background: rgba(169, 201, 164, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(169, 201, 164, 0.75);
+  color: var(--credit);
+}
+
+/* 2. The rows that stayed still when pressed join the shared pressed look,
+   and show the same shade on hover with a mouse. */
+.cat-row, button.free-acct, .burger, .goal-card.is-link, .disclosure, .sub-row {
+  transition: transform 80ms ease-out, background-color 80ms ease-out;
+}
+.cat-row:active, .goal-card.is-link:active, .disclosure:active, .sub-row:has(> .sub-main:active) {
+  background-color: var(--plate-hover);
+  transform: scale(0.98);
+}
+button.free-acct:active, .burger:active {
+  background-color: var(--plate-hover);
+}
+@media (hover: hover) {
+  .cat-row:hover, .goal-card.is-link:hover, .disclosure:hover, .sub-row:has(> .sub-main:hover),
+  button.free-acct:hover, .burger:hover {
+    background-color: var(--plate-hover);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cat-row:active, .goal-card.is-link:active, .disclosure:active, .sub-row:has(> .sub-main:active) {
+    transform: none;
+  }
+}
+/* the account row's shade runs the full width of its card */
+.free-accounts button.free-acct {
+  margin: 0 -18px;
+  width: calc(100% + 36px);
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+/* 3. Taps of at least 44px on the phone. */
+button.free-acct {
+  min-height: 44px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.app-shell:not(.is-desktop) .chip {
+  height: 44px;
+}
+.plan-once {
+  min-height: 44px;
+  margin: 0;
+}
+.checkbox-row {
+  min-height: 44px;
+  align-items: center;
+}
+.fx-rate {
+  padding: 14.5px 0;
+  margin: -14.5px 0;
+}
+
+/* 5. A missing amount edges the field in coral. */
+.amount-input.is-wrong {
+  border-color: rgba(219, 114, 100, 0.7);
+}
+
+/* 6. Gild's own question box (components/Ask.jsx). */
+.ask-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
+}
+.ask-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 6, 8, 0.66);
+  animation: dk-fade 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ask {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  background: var(--plate);
+  border: 1px solid var(--rule-soft);
+  border-radius: 22px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  padding: 22px 20px 18px;
+  animation: dk-rise 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ask-layer.is-desk .ask {
+  padding: 24px;
+}
+.ask-title {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+.ask-sub {
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.5;
+  margin: 0;
+}
+.ask .btn-pair,
+.ask .dialog-btns {
+  margin-top: 18px;
+}
+.ask .btn-pair .secondary-button {
+  height: 50px;
+  min-height: 50px;
+}
+.ask .dialog-btns {
+  justify-content: flex-end;
+}
+.ask .dialog-btns .secondary-button.danger-outline,
+.ask .dialog-btns .secondary-button.is-gold-outline {
+  width: 150px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-scrim, .ask { animation: none; }
+}
+
+/* 19. The gold outline: every gold action that isn't the screen's one
+   filled button. */
+.mini-button.is-gold,
+.is-gold-outline {
+  background: rgba(201, 169, 106, 0.14);
+  color: var(--gold-light);
+  border: 1px solid var(--gold);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+/* 7. Not now on the balance prompt: a quiet text button beside Save. */
+.balance-prompt-field .mini-button.quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--ink-2);
+}
+
+/* 8. The category and currency chips are pickers with an invisible select
+   over them, so the ring goes on the chip while its picker has keyboard
+   focus. Nothing changes for a mouse or a finger. */
+.import-chip.is-pick:has(select:focus-visible),
+.cur-pick:has(select:focus-visible) {
+  outline: 2px solid var(--gold-light);
+  outline-offset: 2px;
+}
+
+/* 9. Add to home screen, as a card at the top of the Dashboard. */
+.a2hs-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 6px 12px 16px;
+}
+.a2hs-card p {
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+  color: var(--ink);
+}
+.a2hs-card .ti-square-rounded-plus {
+  font-size: 22px;
+  color: var(--gold);
+  flex-shrink: 0;
+}
+.a2hs-card .a2hs-x {
+  background: none;
+  border-color: transparent;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+/* 10. Desktop: Plan this pay beside the period arrows, and the transfer and
+   split tags with the note. */
+.dk-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.dk-note-in {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dk-note-in .nt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dk-note-in .nt:empty + .tag-muted {
+  margin-left: 0;
+}
+.dk-note-in .tag-muted {
+  flex: none;
+}
+
+/* 11. Desktop Back to today, left of the arrows while away. */
+.dk-period .back-today {
+  margin-right: 6px;
+  min-height: 34px;
+  padding: 0 8px;
+}
+
+/* 12. The phone period row stays level: Back to today gets its own line
+   under the dates. */
+.pnav {
+  align-items: center;
+  row-gap: 0;
+}
+.pnav > .back-today {
+  grid-column: 2;
+  justify-self: center;
+  padding-top: 2px;
+}
+
+/* 13. A count under a tile's figure. */
+.tile .tile-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin: 3px 0 0;
+}
+
+/* 14. Text that stays on one line. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* 17. Statement and Apple Pay rows you can read. Skipped rows stay at full
+   opacity with quieter ink; long names stay on one line and end in "…";
+   the Apple Pay when and card line sits under the name. */
+.import-row.is-skipped {
+  opacity: 1;
+}
+.import-row.is-skipped .import-name {
+  color: var(--ink-2);
+}
+.import-row.is-skipped .import-amt {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.import-name {
+  white-space: nowrap;
+}
+.applepay-row .row-sub.ap-when {
+  margin: 2px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 18. The plan footer is solid, with the Save bar's hairline on top. No
+   gradient. */
+.plan-footer {
+  background: var(--bg);
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 12px;
+}
+.dk-dialog .plan-footer {
+  background: var(--plate);
+  padding-top: 16px;
+}
+/* Apple Pay's Add all, in the gold outline: the + is the Dashboard's one
+   filled button. */
+.applepay-add {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+}
+
+/* 21. Forms and dialogs close the way they open: they drop 8px and fade
+   over 180ms on the shared curve (usePresence keeps them drawn that long).
+   With Reduce Motion on they go at once. */
+.overlay-in.is-leaving {
+  animation: overlay-out 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+@keyframes overlay-out {
+  to {
+    top: 8px;
+    opacity: 0;
+  }
+}
+.dk-layer.is-leaving,
+.ask-layer.is-leaving {
+  pointer-events: none;
+}
+.dk-layer.is-leaving .dk-scrim,
+.ask-layer.is-leaving .ask-scrim {
+  animation: dk-fade-out 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.dk-layer.is-leaving .dk-dialog,
+.ask-layer.is-leaving .ask {
+  animation: dk-drop 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes dk-fade-out {
+  to { opacity: 0; }
+}
+@keyframes dk-drop {
+  to { opacity: 0; transform: translateY(8px) scale(0.99); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay-in.is-leaving,
+  .dk-layer.is-leaving .dk-scrim,
+  .dk-layer.is-leaving .dk-dialog,
+  .ask-layer.is-leaving .ask-scrim,
+  .ask-layer.is-leaving .ask {
+    animation: none;
+  }
+}
+
+/* 22. On desktop the toasts centre on the page beside the sidebar, the
+   same as the dialogs. */
+.app-shell.is-desktop .toast-stack {
+  left: calc(248px + 16px);
+}
+/* The question box sits on the same spot as the dialogs, beside the
+   sidebar. */
+.ask-layer.is-desk {
+  left: 248px;
 }

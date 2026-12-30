@@ -6,6 +6,7 @@ import { formatMoney, parseAmount, localeFor, tf } from '../i18n.js'
 import { getRate, toHomeCents, parseRate, getFxPrefs, setFxPrefs, currencyChoices, currencyName, currencyFormatter } from '../fx.js'
 import { tripsOn, tripFor, canBeOnTrip } from '../tripSpend.js'
 import { useErrorInView } from '../useErrorInView.js'
+import { useEdited } from '../useEdited.js'
 
 // "R$", "US$", "£": the symbol for a currency in the person's language.
 function symbolFor(lang, code) {
@@ -21,7 +22,7 @@ function symbolFor(lang, code) {
 
 const centsOf = (v) => Math.round(v * 100)
 
-export default function AddTransaction({ prefill, editingId, onDone, onScan, dialog, onCancel, onRepeat }) {
+export default function AddTransaction({ prefill, editingId, onDone, onScan, dialog, onCancel, onRepeat, onEdited }) {
   const {
     categories,
     currency,
@@ -78,6 +79,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
   const isTransferCategory = !!categories.find((c) => c.id === categoryId)?.transfer
   const [error, setError] = useState('')
   const errorRef = useErrorInView(error)
+  const [amountWrong, setAmountWrong] = useState(false)
+  const amountRef = useRef(null)
 
   // --- trip -----------------------------------------------------------------
   // undefined follows the dates, '' is off the trip, a slug picks that trip
@@ -180,6 +183,10 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     shopWords.length >= 2
   const [makeRule, setMakeRule] = useState(true)
   const ruleCat = categories.find((c) => c.id === categoryId)
+  useEdited(
+    [type, amount, categoryId, date, note, accountId, counterAccountId, trip, tripPrivate, cur, split, repaymentId, makeRule],
+    onEdited
+  )
 
   const relevantCategories = categories.filter(
     (c) =>
@@ -233,7 +240,14 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
     // parseAmount reads "12,50" and "12.50" alike and rounds to cents, so a
     // sub-cent amount (0.004) reads as 0 and is refused here.
     if (!(typed > 0)) {
-      setError(t('enterValidAmount'))
+      setError('')
+      setAmountWrong(true)
+      const el = amountRef.current
+      if (el) {
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        el.focus({ preventScroll: true })
+        el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+      }
       return
     }
     // A cleared date field (iOS has a Reset button on it) would save a row
@@ -242,17 +256,30 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
       setError(t('enterValidDate'))
       return
     }
-    if (foreign && !(rate?.rate > 0)) {
-      setError(rate === undefined ? t('rateStillLoading') : t('enterValidRate'))
+    // A rate typed but not yet confirmed with Done counts, the same as if
+    // Done had been tapped first.
+    let useRate = rate
+    if (foreign && rateText !== null && rateText.trim() !== '') {
+      const r = parseRate(rateText)
+      if (!r) {
+        setError(t('enterValidRate'))
+        return
+      }
+      useRate = { rate: r, date, manual: true }
+      setRate(useRate)
+      setRateText(null)
+    }
+    if (foreign && !(useRate?.rate > 0)) {
+      setError(useRate === undefined ? t('rateStillLoading') : t('enterValidRate'))
       return
     }
-    if (!(homeValue > 0)) {
+    const value = foreign ? toHomeCents(centsOf(typed), useRate.rate) / 100 : typed
+    if (!(value > 0)) {
       setError(t('enterValidAmount'))
       return
     }
-    const value = homeValue
     const fx = foreign
-      ? { currency: cur, cents: centsOf(typed), rate: rate.rate, rateDate: rate.date || date, ...(rate.manual ? { manual: true } : {}) }
+      ? { currency: cur, cents: centsOf(typed), rate: useRate.rate, rateDate: useRate.date || date, ...(useRate.manual ? { manual: true } : {}) }
       : null
 
     if (split) {
@@ -264,8 +291,9 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         setError(t('splitEachPart'))
         return
       }
-      if (leftCents !== 0) {
-        setError(tf(language, leftCents > 0 ? 'splitLeftOver' : 'splitTooMuch', { amount: money(Math.abs(leftCents) / 100) }))
+      const left = centsOf(value) - partCents.reduce((a, b) => a + b, 0)
+      if (left !== 0) {
+        setError(tf(language, left > 0 ? 'splitLeftOver' : 'splitTooMuch', { amount: money(Math.abs(left) / 100) }))
         return
       }
       if (foreign) setFxPrefs({ last: cur, lastAccount: accountId })
@@ -493,8 +521,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         <div className="segmented">
           <button
             type="button"
-            className={type === 'expense' ? 'segment-active' : ''}
-            style={type === 'expense' ? { color: 'var(--debit)' } : undefined}
+            className={type === 'expense' ? 'segment-active is-exp' : ''}
             onClick={() => {
               setType('expense')
               setError('')
@@ -504,8 +531,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           </button>
           <button
             type="button"
-            className={type === 'income' ? 'segment-active' : ''}
-            style={type === 'income' ? { color: 'var(--credit)' } : undefined}
+            className={type === 'income' ? 'segment-active is-inc' : ''}
             onClick={() => {
               setType('income')
               setError('')
@@ -533,7 +559,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
         </div>
         <input
           id="tx-amount"
-          className="amount-input"
+          ref={amountRef}
+          className={amountWrong ? 'amount-input is-wrong' : 'amount-input'}
           type="text"
           inputMode="decimal"
           autoComplete="off"
@@ -543,9 +570,18 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           onChange={(e) => {
             setAmount(e.target.value)
             setError('')
+            setAmountWrong(false)
           }}
+          aria-invalid={amountWrong || undefined}
+          aria-describedby={amountWrong ? 'tx-amount-error' : undefined}
           style={{ marginBottom: 0 }}
         />
+        {/* A missing amount is said here, at the field, not by Save. */}
+        {amountWrong && (
+          <p id="tx-amount-error" className="error-text" role="alert" style={{ margin: '8px 2px 0' }}>
+            {t('enterValidAmount')}
+          </p>
+        )}
         {rateLine}
         {rateEditor}
       </div>
@@ -556,8 +592,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           splitEditor
         ) : (
           <>
-            <label className="field-label">{t('category')}</label>
-            <div className="grid-2 category-grid">
+            <label className="field-label" id="tx-category-label">{t('category')}</label>
+            <div className="grid-2 category-grid" role="group" aria-labelledby="tx-category-label">
               {relevantCategories.map((c) => (
                 <button
                   type="button"
@@ -590,8 +626,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
 
         {type === 'income' && !editingId && owedAccounts.length > 0 && (
           <>
-            <label className="field-label">{t('repaymentLabel')}</label>
-            <select value={repaymentId} onChange={(e) => setRepaymentId(e.target.value)}>
+            <label className="field-label" htmlFor="tx-repayment">{t('repaymentLabel')}</label>
+            <select id="tx-repayment" value={repaymentId} onChange={(e) => setRepaymentId(e.target.value)}>
               <option value="">{t('notARepayment')}</option>
               {owedAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -624,8 +660,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
             single-account setup should not grow an extra field. */}
         {accounts.length > 1 && (
           <>
-            <label className="field-label">{t('accountLabel')}</label>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <label className="field-label" htmlFor="tx-account">{t('accountLabel')}</label>
+            <select id="tx-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -635,8 +671,8 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
             {isTransferCategory && !split && (
               <>
                 {/* the far end: where it went, or for money in, where it came from */}
-                <label className="field-label">{type === 'income' ? t('fromAccountLabel') : t('toAccountLabel')}</label>
-                <select value={counterAccountId} onChange={(e) => setCounterAccountId(e.target.value)}>
+                <label className="field-label" htmlFor="tx-counter">{type === 'income' ? t('fromAccountLabel') : t('toAccountLabel')}</label>
+                <select id="tx-counter" value={counterAccountId} onChange={(e) => setCounterAccountId(e.target.value)}>
                   <option value="">{t('toAccountNone')}</option>
                   {accounts
                     .filter((a) => a.id !== accountId)
@@ -653,16 +689,17 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
 
         </div>
         <div className="form-cell">
-        <label className="field-label">{t('date')}</label>
-        <input type="date" value={date} onChange={(e) => {
+        <label className="field-label" htmlFor="tx-date">{t('date')}</label>
+        <input id="tx-date" type="date" value={date} onChange={(e) => {
           setDate(e.target.value)
           setError('')
         }} />
         </div>
         </div>
 
-        <label className="field-label">{t('noteOptional')}</label>
+        <label className="field-label" htmlFor="tx-note">{t('noteOptional')}</label>
         <input
+          id="tx-note"
           type="text"
           placeholder={t('notePlaceholder')}
           value={note}
@@ -762,7 +799,7 @@ export default function AddTransaction({ prefill, editingId, onDone, onScan, dia
           )}
 
           {editingId && (
-            <button type="button" className="secondary-button" style={{ width: '100%' }} onClick={handleDelete}>
+            <button type="button" className="secondary-button danger-outline" style={{ width: '100%' }} onClick={handleDelete}>
               {t('deleteTransaction')}
             </button>
           )}

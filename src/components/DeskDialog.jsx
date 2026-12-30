@@ -6,11 +6,19 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // Desktop: a form opens as a dialog over the screen instead of replacing it.
 // Clicking outside or Escape cancels. App's own forms handle Escape there
 // (so a typed form asks first); a screen's small dialog passes `escape`.
-export default function DeskDialog({ onCancel, wide, escape, children }) {
+export default function DeskDialog({ onCancel, wide, escape, leaving, children }) {
   const { t } = useApp()
   const cancelRef = useRef(onCancel)
   cancelRef.current = onCancel
   const box = useRef(null)
+  // Where focus was on the page, read while drawing: a form's own field
+  // (the amount) takes focus before the effects below run.
+  const before = useRef(undefined)
+  if (before.current === undefined) before.current = typeof document !== 'undefined' ? document.activeElement : null
+  const giveBack = () => {
+    const el = before.current
+    if (el && el.isConnected && typeof el.focus === 'function') el.focus({ preventScroll: true })
+  }
   useEffect(() => {
     if (!escape) return
     const onKey = (e) => e.key === 'Escape' && cancelRef.current()
@@ -28,7 +36,6 @@ export default function DeskDialog({ onCancel, wide, escape, children }) {
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const before = document.activeElement
     const heading = el.querySelector('h1, h2, .section-title, .dk-dialog-title')
     if (heading) {
       if (!heading.id) heading.id = `dk-title-${Math.random().toString(36).slice(2, 8)}`
@@ -60,12 +67,20 @@ export default function DeskDialog({ onCancel, wide, escape, children }) {
     return () => {
       clearTimeout(timer)
       document.removeEventListener('keydown', onKey)
-      if (before && before.isConnected && typeof before.focus === 'function') before.focus({ preventScroll: true })
+      // only once it's really gone (the dev build mounts everything twice)
+      if (!el.isConnected) giveBack()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Focus goes back as soon as it starts to close, not after the fade.
+  useEffect(() => {
+    if (leaving) giveBack()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving])
+
   return (
-    <div className="dk-layer">
+    <div className={`dk-layer ${leaving ? 'is-leaving' : ''}`} {...(leaving ? { inert: '' } : null)}>
       <div className="dk-scrim" onClick={onCancel} aria-hidden="true" />
       <div
         ref={box}

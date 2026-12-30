@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ask } from '../components/Ask.jsx'
 import { useApp } from '../context/AppContext.jsx'
-import { latestEntry, previousEntry, todayLocalDate } from '../db.js'
+import { latestEntry, previousEntry, todayLocalDate, netWorthHistory, debtPayoff } from '../db.js'
+import Payoff from '../components/Payoff.jsx'
 import { formatMoney, localeFor, parseAmount, tf } from '../i18n.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead } from '../components/PeriodNav.jsx'
@@ -21,9 +22,50 @@ function Spark({ points, color }) {
   )
 }
 
+// Net worth as a line: one point at the end of each pay period, and now.
+function NetWorthChart({ points, desk }) {
+  const w = desk ? 400 : 300
+  const h = desk ? 140 : 120
+  const [x0, x1] = desk ? [6, 394] : [5, 295]
+  const [top, bottom] = desk ? [28, 122] : [24, 106]
+  const values = points.map((p) => p.net)
+  const max = Math.max(...values)
+  const min = Math.min(...values)
+  const xy = values.map((v, i) => [
+    x0 + (i / (values.length - 1)) * (x1 - x0),
+    max === min ? (top + bottom) / 2 : bottom - ((v - min) / (max - min)) * (bottom - top)
+  ])
+  const end = xy[xy.length - 1]
+  // The chart stretches to fit, so the end dot sits on top of it as its own
+  // element and stays round.
+  return (
+    <div className="nw-chart-wrap" style={desk ? { height: 150, marginTop: 14 } : undefined}>
+    <svg className="nw-chart" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true" style={desk ? { height: 150 } : undefined}>
+      <line x1="0" y1={h - 1} x2={w} y2={h - 1} stroke="var(--rule-soft)" strokeWidth="1" />
+      {desk && <line x1="0" y1={h / 2} x2={w} y2={h / 2} stroke="var(--rule-soft)" strokeWidth="1" strokeDasharray="3 5" />}
+      <polyline
+        points={xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}
+        fill="none"
+        stroke="var(--gold)"
+        strokeWidth="2"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+      <span className="nw-dot" style={{ left: `${(end[0] / w) * 100}%`, top: `${(end[1] / h) * 100}%` }} aria-hidden="true" />
+    </div>
+  )
+}
+
 export default function Balances() {
-  const { balances, categories, currency, language, addBalanceAccount, addBalanceEntry, addTransaction, removeBalanceAccount, setBalanceGoal, t } =
+  const { balances, categories, accounts, transactions, bills, payDay, currency, language, addBalanceAccount, addBalanceEntry, addTransaction, removeBalanceAccount, setBalanceGoal, t } =
     useApp()
+  const today = todayLocalDate()
+  // Net worth: the spending accounts plus savings, less debts. Owed to you
+  // isn't counted.
+  const worth = useMemo(
+    () => netWorthHistory({ accounts, transactions, balances, bills, payDay, today }),
+    [accounts, transactions, balances, bills, payDay, today]
+  )
   const money = (v) => formatMoney(language, currency, v)
   // Typed amounts read with either decimal mark (see parseAmount).
   const amt = (v) => parseAmount(v, language)
@@ -120,6 +162,78 @@ export default function Balances() {
   const totalOwed = balances
     .filter((a) => a.type === 'owed')
     .reduce((sum, a) => sum + (latestEntry(a)?.value || 0), 0)
+
+  const nwNow = worth.length > 1 ? worth[worth.length - 1] : null
+  const nwPrev = nwNow ? worth[worth.length - 2] : null
+  const signed = (v) => `${v < 0 ? '−' : '+'}${formatMoney(language, currency, Math.abs(v), { decimals: 2 })}`
+  const upDown = (v) => (Math.round(v * 100) < 0 ? 'var(--debit)' : 'var(--credit)')
+  const money2 = (v) => formatMoney(language, currency, v, { decimals: 2 })
+  const axisLabel = (p, desk) =>
+    p.now
+      ? desk
+        ? t('today')
+        : t('nwNow')
+      : new Date(p.day + 'T00:00:00').toLocaleDateString(localeFor(language), desk ? { day: 'numeric', month: 'short' } : { month: 'short' })
+  const nwAria = nwNow
+    ? `${t('nwChart')}: ${worth.map((p) => `${axisLabel(p, true)} ${money2(p.net)}`).join(' · ')}`
+    : ''
+  const netWorthCard = nwNow && !desktop && (
+    <div className="card" role="group" aria-label={nwAria}>
+      <p className="section-title" style={{ margin: 0 }}>{t('netWorth')}</p>
+      <p className="nw-fig">{money2(nwNow.net)}</p>
+      <p className="nw-delta" style={{ color: upDown(nwNow.net - nwPrev.net) }}>
+        {tf(language, 'nwSinceLast', { amount: signed(nwNow.net - nwPrev.net) })}
+      </p>
+      <NetWorthChart points={worth} />
+      <div className="nw-axis" aria-hidden="true">
+        {worth.map((p) => (
+          <span key={p.day + (p.now ? 'n' : '')}>{axisLabel(p, false)}</span>
+        ))}
+      </div>
+      <div className="nw-parts">
+        <span>
+          {t('accounts')} <b>{money2(nwNow.accounts)}</b>
+        </span>
+        <span>
+          {t('savings')} <b style={{ color: 'var(--credit)' }}>{money2(nwNow.savings)}</b>
+        </span>
+        <span>
+          {t('nwDebts')} <b style={{ color: 'var(--debit)' }}>{money2(nwNow.debts)}</b>
+        </span>
+      </div>
+    </div>
+  )
+  const netWorthPane = nwNow && desktop && (
+    <section className="dk-pane" role="group" aria-label={nwAria}>
+      <div className="nw-grid">
+        <div>
+          <p className="section-title" style={{ margin: 0 }}>{t('netWorthByPeriod')}</p>
+          <NetWorthChart points={worth} desk />
+          <div className="nw-axis" aria-hidden="true">
+            {worth.map((p) => (
+              <span key={p.day + (p.now ? 'n' : '')}>{axisLabel(p, true)}</span>
+            ))}
+          </div>
+        </div>
+        <div className="nw-side">
+          <p className="l">{t('netWorth')}</p>
+          <p className="v is-big">{money2(nwNow.net)}</p>
+          <p className="l">{t('nwSinceLastShort')}</p>
+          <p className="v" style={{ color: upDown(nwNow.net - nwPrev.net) }}>{signed(nwNow.net - nwPrev.net)}</p>
+          {worth.length > 2 && (
+            <>
+              <p className="l">
+                {tf(language, 'nwSinceMonth', {
+                  month: new Date(worth[0].day + 'T00:00:00').toLocaleDateString(localeFor(language), { month: 'long' })
+                })}
+              </p>
+              <p className="v" style={{ color: upDown(nwNow.net - worth[0].net) }}>{signed(nwNow.net - worth[0].net)}</p>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  )
 
   async function handleAddAccount() {
     const value = amt(openingValue)
@@ -262,8 +376,10 @@ export default function Balances() {
               <p className="v">{money(totalOwed)}</p>
             </div>
           </div>
+          {netWorthPane}
         </>
       )}
+      {netWorthCard}
       {!desktop && (
       <div className="card">
         <div className="stat-row" style={{ marginBottom: 0 }}>
@@ -297,6 +413,18 @@ export default function Balances() {
         {balances.map((a) => {
           const latest = latestEntry(a)
           const prev = previousEntry(a)
+          const payoff = a.type === 'debt' && !a.goal ? debtPayoff(a, today) : null
+          const payoffLine = payoff && (
+            <Payoff
+              textKey="payoffUsual"
+              noteKey="payoffUsualNote"
+              amount={money2(payoff.usual)}
+              date={payoff.date}
+              language={language}
+              today={today}
+              t={t}
+            />
+          )
           const delta = prev ? latest.value - prev.value : 0
           const improving = a.type === 'savings' ? delta > 0 : delta < 0
           // no change is neither better nor worse, so it isn't coral
@@ -487,6 +615,7 @@ updating?.id === a.id ? (
                       : tf(language, 'dkGoalBy', { target: money(a.goal.target), date: shortDay(a.goal.by) })}
                   </p>
                 )}
+                {payoffLine}
                 {pts.length > 1 && <Spark points={pts} color={a.type === 'debt' ? 'var(--debit)' : a.type === 'savings' ? 'var(--credit)' : 'var(--gold)'} />}
                 <div className="dk-bal-controls">{controls}</div>
               </section>
@@ -518,6 +647,7 @@ updating?.id === a.id ? (
                     )}
                   </p>
                 )}
+                {payoffLine && <div className="payoff-wrap">{payoffLine}</div>}
                 {controls}
               </div>
             </div>

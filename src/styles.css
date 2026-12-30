@@ -4400,3 +4400,76 @@ button.free-acct {
 .cat-switch-row .row-sub {
   margin: 3px 0 0;
 }
+
+/* --- Budget features (2.13.0) -------------------------------------------- */
+/* Dashboard cards for a subscription that went up or is new */
+.notice-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-left: 52px; }
+
+/* Next 7 days on the Dashboard */
+.week-list { display: flex; flex-direction: column; }
+.week-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; min-height: 44px; padding: 10px 0; margin: 0;
+  background: none; border: 0; border-top: 1px solid var(--rule-soft);
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.week-row:first-child { border-top: 0; padding-top: 2px; }
+.week-day { width: 58px; flex: none; font-size: 12px; color: var(--ink-3); font-weight: 600; line-height: 1.25; }
+.week-day b { display: block; color: var(--ink); font-size: 14px; }
+.week-main { flex: 1; min-width: 0; }
+.week-main .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule-soft);
+  font-size: 13px; color: var(--ink-2);
+}
+.week-foot button {
+  background: none; border: 0; padding: 0; min-height: 44px; margin: -12px 0;
+  color: var(--gold-light); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.week-foot button i { font-size: 13px; vertical-align: -2px; }
+
+/* How to cancel, on an open subscription row */
+.cancel-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border-top: 1px solid var(--rule-soft); padding: 12px 0 2px; min-height: 44px; box-sizing: border-box;
+  color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none;
+}
+.cancel-link i { color: var(--ink-3); }
+
+/* Net worth on Balances */
+.nw-fig { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; margin: 4px 0 2px; color: var(--ink); }
+.nw-delta { font-size: 13px; font-weight: 600; margin: 0 0 12px; }
+.nw-chart { width: 100%; height: 120px; display: block; }
+.nw-axis { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; color: var(--ink-3); margin-top: 6px; }
+.nw-parts {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2);
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule-soft);
+}
+.nw-parts b { font-weight: 600; }
+.nw-grid { display: grid; grid-template-columns: 1fr 220px; gap: 28px; align-items: start; }
+.nw-side p { margin: 0; }
+.nw-side .l { font-size: 11px; color: var(--ink-3); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+.nw-side .v { font-size: 18px; font-weight: 700; margin-bottom: 14px; }
+.nw-side .v.is-big { font-size: 24px; }
+
+/* Top shops on the Dashboard */
+.shop-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule-soft); }
+.shop-row:first-of-type { border-top: 0; }
+.shop-rank { width: 16px; flex: none; font-size: 12px; color: var(--ink-3); font-weight: 700; text-align: center; }
+.shop-main { flex: 1; min-width: 0; }
+.shop-main .row-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-bar { display: block; height: 4px; border-radius: 2px; background: var(--rule-soft); margin-top: 6px; overflow: hidden; }
+.shop-bar span { display: block; height: 100%; background: var(--debit); opacity: 0.75; }
+.shop-chg { min-width: 64px; text-align: right; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.shop-chg.up { color: var(--debit); }
+.shop-chg.down { color: var(--ink-3); }
+
+/* Payoff date on a debt */
+.payoff { margin: 8px 0 0; font-size: 13px; color: var(--ink); line-height: 1.45; }
+.payoff b { font-weight: 600; }
+.payoff-note { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+.payoff-wrap { margin: -2px 0 10px; }
+.payoff-wrap .payoff { margin-top: 0; }
+.nw-chart-wrap { position: relative; }
+.nw-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--gold); pointer-events: none; }

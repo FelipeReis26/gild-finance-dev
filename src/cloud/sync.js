@@ -33,6 +33,7 @@ export const SYNCED_KEYS = new Set([
   'ft_accounts',
   'ft_hidden_subscriptions',
   'ft_not_bills',
+  'ft_sub_news_seen',
   'ft_reminders',
   'ft_plans',
   'ft_period_limits',

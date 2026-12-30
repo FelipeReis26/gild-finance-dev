@@ -451,6 +451,7 @@ export default function App() {
               onAddTransaction={() => openOverlay('addTransaction')}
               onSelectCategory={openCategory}
               onNavigate={handleTabChange}
+              onEditBill={openEditBill}
               onPlan={() => openOverlay('plan')}
               onReview={(key) => {
                 setReviewKey(key)

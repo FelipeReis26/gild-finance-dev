@@ -30,6 +30,7 @@ const KEYS = {
   a2hsDismissed: 'ft_a2hs_dismissed',
   hiddenSubscriptions: 'ft_hidden_subscriptions',
   notBills: 'ft_not_bills',
+  subNewsSeen: 'ft_sub_news_seen',
   reminders: 'ft_reminders',
   plans: 'ft_plans',
   tripsy: 'ft_tripsy',
@@ -40,7 +41,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.12.1'
+const APP_VERSION = '2.13.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -2067,6 +2068,10 @@ function subscriptionKey(note) {
   return words[first] === 'plan' || first > 0 ? words.slice(first, first + 2).join(' ') : words[first]
 }
 
+// The shop a payment is from, the way repeat charges group them: store
+// numbers and card words dropped ("TESCO STORES 3456" and "Tesco" match).
+export const shopKey = (note) => subscriptionKey(note)
+
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000)
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10)
 
@@ -2101,7 +2106,29 @@ export function findSubscriptions(transactions, bills = [], today = todayLocal()
       if (c) c.push(r)
       else clusters.push([r])
     }
-    for (const cl of clusters) {
+    // A bigger price change (over 12%) starts a new run of charges. When one
+    // run stops and the next starts on time, about one usual gap later, it is
+    // the same subscription at its new price, so the two join up. Two plans
+    // from one shop overlap in time and never join.
+    const runs = []
+    for (const cl of clusters.sort((a, b) => a[0].date.localeCompare(b[0].date))) {
+      const before = runs
+        .filter((r) => r[r.length - 1].date < cl[0].date)
+        .sort((a, b) => b[b.length - 1].date.localeCompare(a[a.length - 1].date))[0]
+      let joined = false
+      if (before && before.length >= 2 && !runs.some((r) => r !== before && r[r.length - 1].date > before[before.length - 1].date)) {
+        const prevGaps = before.slice(1).map((r, i) => daysBetween(before[i].date, r.date)).sort((a, b) => a - b)
+        const usual = prevGaps[Math.floor((prevGaps.length - 1) / 2)]
+        const gap = daysBetween(before[before.length - 1].date, cl[0].date)
+        const ratio = cl[0].cents / before[before.length - 1].cents
+        if (Math.abs(gap - usual) <= 6 && ratio <= 2.5 && ratio >= 0.4) {
+          before.push(...cl)
+          joined = true
+        }
+      }
+      if (!joined) runs.push(cl)
+    }
+    for (const cl of runs) {
       // One charge per day: a same-day pair is a split payment, not a cadence.
       const charges = cl.filter((r, i) => i === 0 || r.date !== cl[i - 1].date)
       if (charges.length < 3) continue
@@ -2124,6 +2151,16 @@ export function findSubscriptions(transactions, bills = [], today = todayLocal()
       // A stopped one is only worth showing while it's news: the last
       // charge within about three months (did that cancellation work?).
       if (stopped && daysBetween(last.date, today) > 100) continue
+      // The last time the price changed: what it was, how many charges ran
+      // at that price before, and the date of the first charge at the new one.
+      let change = null
+      let j = charges.length - 2
+      while (j >= 0 && charges[j].cents === last.cents) j--
+      if (j >= 0) {
+        let k = j
+        while (k > 0 && charges[k - 1].cents === charges[j].cents) k--
+        change = { prevCents: charges[j].cents, oldCount: j - k + 1, changedOn: charges[j + 1].date }
+      }
       const ids = new Set(cl.map((r) => r.id))
       const bill =
         (bills || []).find((b) => Object.values(b.payments || {}).some((p) => p?.transactionId && ids.has(p.transactionId))) ||
@@ -2150,7 +2187,11 @@ export function findSubscriptions(transactions, bills = [], today = todayLocal()
         status: stopped ? 'stopped' : lateBy > 2 ? 'late' : 'active',
         billId: bill?.id || null,
         categoryId: cl[cl.length - 1].categoryId || null,
-        transactionIds: cl.map((r) => r.id)
+        transactionIds: cl.map((r) => r.id),
+        prevCents: change ? change.prevCents : null,
+        prevAmount: change ? fromCents(change.prevCents) : null,
+        oldCount: change ? change.oldCount : 0,
+        changedOn: change ? change.changedOn : null
       })
     }
   }
@@ -2167,8 +2208,46 @@ export function isHiddenSubscription(sub, hidden) {
     const merchant = String(h).slice(0, cut)
     const cents = parseInt(String(h).slice(cut + 1), 10)
     if (merchant !== sub.merchant || !Number.isFinite(cents)) return false
-    return Math.abs(sub.lastCents - cents) <= Math.max(Math.round(cents * 0.12), 50)
+    const near = (c) => c != null && Math.abs(c - cents) <= Math.max(Math.round(cents * 0.12), 50)
+    // hidden at its old price stays hidden after a price change
+    return near(sub.lastCents) || near(sub.prevCents)
   })
+}
+
+// News about repeat charges for the Dashboard: a price that went up, and a
+// repeat charge that's new. One card each until "Got it" (seen keys, stored).
+// A rise needs the old price to have held at least twice, so a charge in
+// another currency that moves a little every month never shows. "New" needs
+// the history to go back well before it started, or the first import would
+// make every subscription look new.
+export function subscriptionNews(subs, { today = todayLocal(), seen = [], hidden = [], since = null } = {}) {
+  const seenSet = new Set(seen || [])
+  const out = []
+  for (const s of subs || []) {
+    if (s.status !== 'active' || isHiddenSubscription(s, hidden)) continue
+    if (s.prevCents != null && s.lastCents - s.prevCents >= 10 && s.oldCount >= 2 && s.changedOn && daysBetween(s.changedOn, today) <= 60) {
+      const seenKey = `${s.merchant}|up|${s.lastCents}`
+      if (!seenSet.has(seenKey)) out.push({ kind: 'up', sub: s, seenKey, at: s.changedOn })
+      continue
+    }
+    const young = s.cadence === 'weekly' ? s.count <= 6 : s.count <= 4
+    if (s.prevCents == null && young && !s.billId && since && since <= addDays(s.firstDate, -45) && daysBetween(s.firstDate, today) <= 150) {
+      const seenKey = `${s.merchant}|new`
+      if (!seenSet.has(seenKey)) out.push({ kind: 'new', sub: s, seenKey, at: s.firstDate })
+    }
+  }
+  return out.sort((a, b) => (a.kind === b.kind ? b.at.localeCompare(a.at) : a.kind === 'up' ? -1 : 1)).slice(0, 3)
+}
+
+export async function getSubNewsSeen() {
+  return load(KEYS.subNewsSeen, [])
+}
+
+export async function markSubNewsSeen(key) {
+  const list = new Set(load(KEYS.subNewsSeen, []))
+  list.add(key)
+  save(KEYS.subNewsSeen, [...list])
+  return [...list]
 }
 
 // Repeat charges the person has said aren't subscriptions. Keyed by the
@@ -2282,6 +2361,21 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
       high = fromCents(peak)
     }
   }
+  // A debt paid down by its linked bill: the day of the last payment it
+  // takes at the bill's amount, counting the same paydays as paydaysLeft.
+  // Interest isn't counted, so the screen says it may take a little longer.
+  let payoffDate = null
+  if (isDebt && bill && perPayday > 0 && remaining > 0) {
+    let need = Math.ceil(remaining / perPayday)
+    let k = currentPeriodKey(payDay, today)
+    for (let guard = 0; guard < 240 && need > 0; guard++, k = shiftMonthPrefix(k, 1)) {
+      if (!billAppliesTo(bill, k)) continue
+      if (periodBounds(k, payDay).start.getTime() > todayTs || !bill.payments?.[k]) {
+        need--
+        if (need === 0) payoffDate = billDateWithinPeriod(k, payDay, bill.dueDay || 1)
+      }
+    }
+  }
   const fraction = isDebt
     ? start > 0
       ? Math.min(1, Math.max(0, (start - current) / start))
@@ -2302,10 +2396,169 @@ export function goalProgress(account, bills, payDay, today = todayLocal()) {
     perPayday: fromCents(perPayday),
     neededPerPayday: fromCents(neededPerPayday),
     hasBill: Boolean(bill),
+    payoffDate,
     high,
     reached,
     onTrack
   }
+}
+
+// A debt with no goal: when it would be paid off at the usual payment,
+// worked out from the last 3 times it went down. Nothing while there are
+// fewer than 3 payments, while it owes more now than before them, or when
+// the payments come too far apart to call a rhythm. Display units.
+export function debtPayoff(account, today = todayLocal()) {
+  if (account?.type !== 'debt' || !Array.isArray(account.entries) || !account.entries.length) return null
+  const asc = sortedEntries(account).reverse()
+  const current = toCents(asc[asc.length - 1].value)
+  if (current <= 0) return null
+  const drops = []
+  for (let i = 1; i < asc.length; i++) {
+    const before = toCents(asc[i - 1].value)
+    const cut = before - toCents(asc[i].value)
+    if (cut > 0) drops.push({ date: asc[i].date, cents: cut, before })
+  }
+  if (drops.length < 3) return null
+  const last3 = drops.slice(-3)
+  if (current >= last3[0].before) return null
+  const usual = Math.round(last3.reduce((sum, d) => sum + d.cents, 0) / 3)
+  const gap = Math.round((daysBetween(last3[0].date, last3[1].date) + daysBetween(last3[1].date, last3[2].date)) / 2)
+  if (gap < 5 || gap > 70) return null
+  const payments = Math.ceil(current / usual)
+  if (payments > 120) return null
+  const from = last3[2].date
+  let date
+  if (gap >= 26 && gap <= 35) {
+    // monthly: the same day of the month, n months on
+    const [y, m, d] = from.split('-').map(Number)
+    const total = y * 12 + (m - 1) + payments
+    const key = `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
+    date = `${key}-${String(Math.min(d, daysInMonth(key))).padStart(2, '0')}`
+  } else {
+    date = addDays(from, payments * gap)
+  }
+  if (date < today) return null
+  return { date, usual: fromCents(usual), payments }
+}
+
+// The bills still to pay in the next few days (today included): this
+// period's and the next one's, unpaid, soonest first. Display units.
+export function upcomingBills({ bills, payDay, today = todayLocal(), days = 7 }) {
+  const last = addDays(today, days - 1)
+  const found = new Map()
+  let key = currentPeriodKey(payDay, today)
+  for (let i = 0; i < 2; i++, key = shiftMonthPrefix(key, 1)) {
+    for (const b of bills || []) {
+      if (!billAppliesTo(b, key) || b.payments?.[key]) continue
+      const date = billDateWithinPeriod(key, payDay, b.dueDay || 1)
+      if (date < today || date > last) continue
+      if (!found.has(b.id) || found.get(b.id).date > date) found.set(b.id, { bill: b, date, periodKey: key })
+    }
+  }
+  return [...found.values()].sort((a, b) => a.date.localeCompare(b.date) || b.bill.amount - a.bill.amount)
+}
+
+// Net worth at the end of each of the last few pay periods, and now: what's
+// in the spending accounts, plus savings, less debts. Owed to you is left
+// out, and so are card and pot accounts, which Balances already holds as a
+// debt or savings. An account's figure on an earlier day comes back from its
+// anchor through the rows logged since. Display units; points with nothing
+// known yet are dropped.
+export function netWorthHistory({ accounts, transactions, balances, bills, payDay, today = todayLocal(), periods = 5 }) {
+  const spending = (accounts || []).filter((a) => a.anchor?.enabled && accountRole(a, bills, balances) === 'spending')
+  const firstData = [
+    ...(transactions || []).map((t) => t.date),
+    ...(balances || []).filter((b) => b.type !== 'owed').flatMap((b) => (b.entries || []).map((e) => e.date))
+  ].reduce((m, d) => (!m || d < m ? d : m), null)
+  if (!firstData) return []
+  const valueAt = (account, day) => {
+    let best = null
+    for (const e of account.entries || []) if (e.date <= day && (!best || e.date >= best.date)) best = e
+    return best ? toCents(best.value) : 0
+  }
+  const at = (day) => {
+    let acct = 0
+    for (const a of spending) {
+      const open = a.anchor.openingDate
+      let c = toCents(a.anchor.openingValue)
+      for (const t of transactions || []) {
+        const m = movementFor(t, a.id, accounts)
+        if (!m) continue
+        if (t.date >= open && t.date <= day) c += m
+        else if (t.date > day && t.date < open) c -= m
+      }
+      acct += c
+    }
+    let savings = 0
+    let debts = 0
+    for (const b of balances || []) {
+      if (b.type === 'savings') savings += valueAt(b, day)
+      else if (b.type === 'debt') debts += valueAt(b, day)
+    }
+    return { day, net: fromCents(acct + savings - debts), accounts: fromCents(acct), savings: fromCents(savings), debts: fromCents(debts) }
+  }
+  const nowKey = currentPeriodKey(payDay, today)
+  const out = []
+  for (let i = periods; i >= 1; i--) {
+    const key = shiftMonthPrefix(nowKey, -i)
+    const { end } = periodIsoBounds(key, payDay)
+    if (end < firstData) continue
+    out.push({ ...at(end), periodKey: key })
+  }
+  out.push({ ...at(today), periodKey: nowKey, now: true })
+  return out
+}
+
+// Where the money went this period by shop: the top few, each with how
+// much it changed against the whole of last period. Transfers, bill
+// payments, categories kept out of the totals and payments with no name are
+// left out; a refund from a shop comes off it. Display units.
+export function topShops({ transactions, bills, categories, periodKey, payDay, limit = 5 }) {
+  const excluded = new Set((categories || []).filter(isExcludedFromTotals).map((c) => c.id))
+  const incomeCats = new Set((categories || []).filter((c) => c.kind === 'income').map((c) => c.id))
+  const billTx = new Set()
+  for (const b of bills || []) for (const p of Object.values(b.payments || {})) if (p?.transactionId) billTx.add(p.transactionId)
+  const prevKey = shiftMonthPrefix(periodKey, -1)
+  const shops = new Map()
+  for (const t of transactions || []) {
+    if (isTransfer(t) || excluded.has(t.categoryId) || billTx.has(t.id) || t.autoBalanceAccountId || !t.note) continue
+    // money in counts only as a refund, under a spending category
+    if (t.type !== 'expense' && !(t.type === 'income' && !incomeCats.has(t.categoryId))) continue
+    const now = inPeriod(t.date, periodKey, payDay)
+    const before = !now && inPeriod(t.date, prevKey, payDay)
+    if (!now && !before) continue
+    const key = shopKey(t.note)
+    if (!key) continue
+    if (!shops.has(key)) shops.set(key, { key, cents: 0, prevCents: 0, count: 0, names: new Map(), splits: new Set() })
+    const s = shops.get(key)
+    const signed = t.type === 'expense' ? toCents(t.amount) : -toCents(t.amount)
+    if (now) {
+      s.cents += signed
+      if (t.type === 'expense') {
+        // the parts of a split are one visit
+        const visit = t.splitId || t.id
+        if (!s.splits.has(visit)) {
+          s.splits.add(visit)
+          s.count++
+        }
+        const name = t.note.replace(/[\s*#]+\d[\d\s*#/-]*$/, '').trim() || t.note
+        s.names.set(name, (s.names.get(name) || 0) + 1)
+      }
+    } else s.prevCents += signed
+  }
+  return [...shops.values()]
+    .filter((s) => s.cents > 0 && s.count > 0)
+    .sort((a, b) => b.cents - a.cents)
+    .slice(0, limit)
+    .map((s) => ({
+      key: s.key,
+      name: [...s.names.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      amount: fromCents(s.cents),
+      count: s.count,
+      prevAmount: fromCents(Math.max(0, s.prevCents)),
+      change: s.prevCents > 0 ? fromCents(s.cents - s.prevCents) : null,
+      isNew: s.prevCents <= 0
+    }))
 }
 
 // --- Summaries -------------------------------------------------------

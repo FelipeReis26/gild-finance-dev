@@ -1,6 +1,18 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.13.0',
+    summary: 'More from your own figures',
+    changes: [
+      'The Dashboard shows a card when a subscription goes up in price or a new repeat charge turns up. See it opens it on Subscriptions and Got it clears the card',
+      'The bills still to pay in the next 7 days are listed under the totals on the Dashboard',
+      'An open subscription row links to the page where you can cancel it, for the big services Gild knows',
+      'Balances shows your net worth at the end of each pay period. Owed to you is not counted',
+      'The Dashboard lists the top 5 shops this period and how each changed since last period',
+      'A debt goal says when the debt will be paid off at the payday amount. A debt without a goal says it too once it has 3 payments'
+    ]
+  },
+  {
     version: '2.12.1',
     summary: 'Home bills stay off your trips',
     changes: [

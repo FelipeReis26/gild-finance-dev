@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import AddToHomeScreenBanner from './AddToHomeScreenBanner.jsx'
 import { updateWidgets, widgetSummary, widgetFiguresHidden } from '../widgets.js'
 import { useApp } from '../context/AppContext.jsx'
@@ -8,14 +8,16 @@ import { useSwipe } from '../useSwipe.js'
 import { useDesktop } from '../useDesktop.js'
 import { PageHead, PeriodNav, PhonePeriodRow } from '../components/PeriodNav.jsx'
 import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i18n.js'
-import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState } from '../db.js'
+import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState, findSubscriptions, subscriptionNews, getSubNewsSeen, markSubNewsSeen, getHiddenSubscriptions, upcomingBills, topShops, primaryAccountId } from '../db.js'
+import { openSubscriptionOnArrival } from './Subscriptions.jsx'
+import Payoff from '../components/Payoff.jsx'
 
 const DAY_MS = 86400000
 
 // What was left open, kept while the app runs.
 const remembered = { insights: null, unused: false }
 
-export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onReview, onOpenTrip, onNavigate }) {
+export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, onReview, onOpenTrip, onNavigate, onEditBill }) {
   const { summary, currency, language, payDay, selectedMonth, changeMonth, goToMonth, monthTrend, periodLabel, accounts, transactions, bills, balances, categories, tripsy, t } =
     useApp()
   const swipe = useSwipe({ onSwipeLeft: () => changeMonth(1), onSwipeRight: () => changeMonth(-1) })
@@ -49,6 +51,23 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
     window.addEventListener('gild-plan-state', onPlan)
     return () => window.removeEventListener('gild-plan-state', onPlan)
   }, [nowKey])
+  // Subscription news: a price that went up, a repeat charge that's new.
+  const [subSeen, setSubSeen] = useState(null)
+  const [subHidden, setSubHidden] = useState([])
+  useEffect(() => {
+    getSubNewsSeen().then(setSubSeen)
+    getHiddenSubscriptions().then(setSubHidden)
+  }, [])
+  const subNews = useMemo(() => {
+    if (!subSeen || !transactions?.length) return []
+    const today = todayLocalDate()
+    const since = transactions.reduce((m, x) => (x.date && (!m || x.date < m) ? x.date : m), null)
+    return subscriptionNews(findSubscriptions(transactions, bills, today, categories), { today, seen: subSeen, hidden: subHidden, since })
+  }, [transactions, bills, categories, subSeen, subHidden])
+  const shops = useMemo(
+    () => (summary ? topShops({ transactions, bills, categories, periodKey: selectedMonth, payDay }) : []),
+    [summary, transactions, bills, categories, selectedMonth, payDay]
+  )
 
   if (!summary) return <p className="muted">{t('loading')}</p>
 
@@ -440,6 +459,17 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 {/* "by 30 Jun" stays together, so the line breaks before it */}
                 <span className="nowrap">{`${t('byDate')} ${byLabel}`}</span>
               </p>
+              {p.kind === 'debt' && p.payoffDate && !p.reached && (
+                <Payoff
+                  textKey="payoffEach"
+                  noteKey="payoffNote"
+                  amount={money(p.perPayday, 2)}
+                  date={p.payoffDate}
+                  language={language}
+                  today={todayLocalDate()}
+                  t={t}
+                />
+              )}
               {p.high != null && !p.reached && (
                 <p className="goal-line" style={{ color: 'var(--ink-3)' }}>{tf(language, 'goalFromHigh', { amount: money(p.high) })}</p>
               )}
@@ -683,6 +713,125 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
       )}
     </>
   )
+  // Bills still to pay in the next 7 days, soonest first.
+  const todayIso = todayLocalDate()
+  const week = isCurrent ? upcomingBills({ bills, payDay, today: todayIso }) : []
+  const weekTotal = week.reduce((sum, w) => sum + Math.round(w.bill.amount * 100), 0) / 100
+  const fallbackAccount = primaryAccountId(accounts)
+  const weekRows = week.length > 0 && (
+    <div className="week-list">
+      {week.map(({ bill: b, date }) => {
+        const away = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(todayIso + 'T00:00:00Z')) / DAY_MS)
+        const d = new Date(date + 'T00:00:00')
+        const dayWord = away === 0 ? t('today') : away === 1 ? t('tomorrow') : d.toLocaleDateString(localeFor(language), { weekday: 'short' })
+        const from = (accounts || []).find((a) => a.id === (b.accountId || fallbackAccount))
+        return (
+          <button
+            type="button"
+            className="week-row"
+            key={b.id}
+            onClick={() => (onEditBill ? onEditBill(b) : onNavigate?.('bills'))}
+          >
+            <span className="week-day">
+              {dayWord}
+              <b>{d.toLocaleDateString(localeFor(language), { day: 'numeric', month: 'short' })}</b>
+            </span>
+            <span className="week-main">
+              <span className="row-title" style={{ display: 'block' }}>{b.name}</span>
+              {from && <span className="row-sub" style={{ display: 'block' }}>{tf(language, 'fromAccountName', { name: from.name })}</span>}
+            </span>
+            <span className="row-amount" style={{ color: 'var(--debit)' }}>{money(b.amount, 2)}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+  const weekCount = week.length === 1 ? t('dkBillsOne') : tf(language, 'dkBillsN', { n: week.length })
+  const weekCard = weekRows && (
+    <div className="card">
+      <p className="section-title" style={{ margin: '0 0 10px' }}>{t('next7Days')}</p>
+      {weekRows}
+      <div className="week-foot">
+        <span>
+          {weekCount} · {money(weekTotal, 2)}
+        </span>
+        {onNavigate && (
+          <button type="button" onClick={() => onNavigate('bills')}>
+            {t('allBills')} <i className="ti ti-chevron-right" aria-hidden="true"></i>
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
+  // Where the money went by shop, against the whole of last period.
+  const shopRows = shops.map((s, i) => {
+    const same = s.change != null && Math.round(s.change * 100) === 0
+    return (
+      <div className="shop-row" key={s.key}>
+        <span className="shop-rank">{i + 1}</span>
+        <span className="shop-main">
+          <span className="row-title">{s.name}</span>
+          <span className="row-sub" style={{ display: 'block' }}>
+            {s.count === 1 ? tf(language, 'shopTimesOne', { amount: money(s.amount, 2) }) : tf(language, 'shopTimesN', { n: s.count, amount: money(s.amount, 2) })}
+          </span>
+          <span className="shop-bar">
+            <span style={{ width: `${Math.max(2, Math.round((s.amount / shops[0].amount) * 100))}%` }} />
+          </span>
+        </span>
+        <span className={`shop-chg ${s.isNew || s.change > 0 ? 'up' : 'down'}`}>
+          {s.isNew ? t('shopNew') : same ? t('shopSame') : `${s.change > 0 ? '+' : '−'}${money(Math.abs(s.change), 2)}`}
+        </span>
+      </div>
+    )
+  })
+  const shopsHead = (
+    <div className="row between" style={{ marginBottom: 6 }}>
+      <p className="section-title" style={{ margin: 0 }}>{isCurrent ? t('topShopsNow') : t('topShops')}</p>
+      <span className="row-sub">{t('vsLastMonth')}</span>
+    </div>
+  )
+
+  // A Dashboard card for each subscription that went up or is new.
+  const seeSub = async (n) => {
+    setSubSeen(await markSubNewsSeen(n.seenKey))
+    openSubscriptionOnArrival(n.sub.key)
+    onNavigate('subscriptions')
+  }
+  const newsCards = subNews.map((n) => {
+    const s = n.sub
+    const up = n.kind === 'up'
+    return (
+      <div className="card plan-prompt balance-prompt" key={n.seenKey}>
+        <div className="row gap" style={{ alignItems: 'flex-start' }}>
+          <div className="icon-badge">
+            <i className={`ti ${up ? 'ti-trending-up' : 'ti-repeat'}`} style={{ color: up ? 'var(--debit)' : 'var(--gold)' }} aria-hidden="true"></i>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p className="row-title" style={{ fontSize: 15 }}>
+              {up ? tf(language, 'subUpTitle', { name: s.name, amount: money(s.amount, 2) }) : tf(language, 'subNewTitle', { name: s.name })}
+            </p>
+            <p className="row-sub" style={{ marginTop: 3 }}>
+              {up
+                ? tf(language, 'subUpBody', { old: money(s.prevAmount, 2), n: s.oldCount, date: shortDate(s.changedOn) })
+                : tf(language, s.cadence === 'weekly' ? 'subNewWeekly' : 'subNewMonthly', { amount: money(s.amount, 2), date: shortDate(s.firstDate), n: s.count })}
+            </p>
+          </div>
+        </div>
+        <div className="notice-btns">
+          {onNavigate && (
+            <button type="button" className="mini-button is-gold" onClick={() => seeSub(n)}>
+              {t('seeIt')}
+            </button>
+          )}
+          <button type="button" className="mini-button" onClick={async () => setSubSeen(await markSubNewsSeen(n.seenKey))}>
+            {t('gotIt')}
+          </button>
+        </div>
+      </div>
+    )
+  })
+
   const promptCards = (
     <>
       <ApplePayCard />
@@ -735,6 +884,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           t={t}
         />
       )}
+
+      {newsCards}
     </>
   )
 
@@ -768,6 +919,23 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
                 {stats}
               </div>
             </section>
+            {weekRows &&
+              pane(
+                t('next7Days'),
+                onNavigate && (
+                  <button type="button" className="dk-link" onClick={() => onNavigate('bills')}>
+                    {t('allBills')}
+                  </button>
+                ),
+                <>
+                  {weekRows}
+                  <div className="week-foot">
+                    <span>
+                      {weekCount} · {money(weekTotal, 2)}
+                    </span>
+                  </div>
+                </>
+              )}
             {goalCards.length > 0 && pane(t('dkGoals'), null, goalCards, 'dk-goals')}
             {leftTotals && pane(t('dkRunningTotals'), null, leftTotals)}
           </div>
@@ -810,6 +978,12 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
           <section className="card dk-pane-card dk-categories span-12" ref={categoriesRef}>
             {categoryList}
           </section>
+          {shops.length > 0 && (
+            <section className="card dk-pane-card span-12">
+              {shopsHead}
+              {shopRows}
+            </section>
+          )}
         </div>
       </div>
     )
@@ -828,6 +1002,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
 
         {stats}
       </div>
+
+      {weekCard}
 
       {goalCards}
 
@@ -861,6 +1037,13 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
       )}
 
       {categoryList}
+
+      {shops.length > 0 && (
+        <div className="card">
+          {shopsHead}
+          {shopRows}
+        </div>
+      )}
     </div>
   )
 }

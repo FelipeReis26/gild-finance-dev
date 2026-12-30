@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { findSubscriptions, getHiddenSubscriptions, setSubscriptionHidden, todayLocalDate, isHiddenSubscription } from '../db.js'
-import { formatMoney, localeFor } from '../i18n.js'
+import { formatMoney, localeFor, tf } from '../i18n.js'
+import { cancelLinkFor } from '../cancelLinks.js'
+
+// "See it" on a Dashboard card opens that row here. Set just before moving
+// to this screen and read once when it opens.
+let openOnArrival = null
+export function openSubscriptionOnArrival(key) {
+  openOnArrival = key
+}
 
 // Repeat charges Gild found in the transactions: what's still running, what
 // looks late (often a cancellation that worked), and what stopped recently.
@@ -14,10 +22,18 @@ export default function Subscriptions() {
   const categoryById = Object.fromEntries(categories.map((c) => [c.id, c]))
 
   const [hidden, setHidden] = useState([])
-  const [open, setOpen] = useState(null)
+  // cleared in the effect below: React may run this twice in development
+  const [open, setOpen] = useState(() => openOnArrival)
   const [showHidden, setShowHidden] = useState(false)
   useEffect(() => {
     getHiddenSubscriptions().then(setHidden)
+  }, [])
+  // the row a Dashboard card opened, brought into view
+  useEffect(() => {
+    openOnArrival = null
+    if (open) document.getElementById(`sub-${open}`)?.scrollIntoView({ block: 'center' })
+    // only on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const all = useMemo(
@@ -68,8 +84,9 @@ export default function Subscriptions() {
         </>
       )
     const isOpen = open === s.key
+    const cancel = isOpen && s.status !== 'stopped' ? cancelLinkFor(`${s.merchant} ${s.name}`) : null
     return (
-      <div className="list-row sub-row" key={s.key}>
+      <div className="list-row sub-row" key={s.key} id={`sub-${s.key}`}>
         <button type="button" className="row between sub-main" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.key)}>
           <span className="row gap" style={{ minWidth: 0 }}>
             <span className="icon-badge" style={{ background: cat?.tint, borderColor: cat?.borderTint }}>
@@ -105,6 +122,12 @@ export default function Subscriptions() {
                 {isHidden ? t('unhideSub') : t('hideSub')}
               </button>
             </div>
+            {cancel && (
+              <a className="cancel-link" href={cancel.url} target="_blank" rel="noreferrer">
+                <span>{tf(language, 'cancelOn', { host: cancel.host })}</span>
+                <i className="ti ti-external-link" aria-hidden="true"></i>
+              </a>
+            )}
           </div>
         )}
       </div>

@@ -10,6 +10,7 @@ import { reminderPermission, askReminderPermission } from '../reminders.js'
 import { getReminderSettings, setReminderSettings } from '../db.js'
 import { tripShare } from '../tripsy.js'
 import { getApplePaySettings, setApplePayCard } from '../db.js'
+import { neverOnTrip } from '../tripSpend.js'
 import { getShopRules, addShopRule, updateShopRule, deleteShopRule, currentPeriodKey, periodLabel as periodLabelOf, periodIsoBounds, inPeriod } from '../db.js'
 import { biometricStatus, authenticate, isFaceIdOn, setFaceIdOn } from '../biometric.js'
 import PinField, { WRONG_MS } from '../components/PinField.jsx'
@@ -1045,6 +1046,26 @@ function CategoriesScreen({ onBack, t }) {
             <p className="row-sub" style={{ margin: '4px 0 0', color: 'var(--ink-3)', fontSize: 12 }}>
               {c.transfer ? t('excludeAlwaysTransfer') : t('excludeFromTotalsNote')}
             </p>
+          )}
+
+          {/* Home bills that land on trip dates weren't spent there. Only
+              spending can be on a trip, and a category already left out of
+              the totals never is, so the switch shows on the rest. */}
+          {showBudget && !isExcludedFromTotals(c) && (
+            <div className="cat-switch-row">
+              <div>
+                <p className="row-title" id={`never-trip-${c.id}`}>{t('neverTripTitle')}</p>
+                <p className="row-sub">{t('neverTripSub')}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={neverOnTrip(c)}
+                aria-labelledby={`never-trip-${c.id}`}
+                className={`switch${neverOnTrip(c) ? ' is-on' : ''}`}
+                onClick={() => editCategory(c.id, { neverTrip: !neverOnTrip(c) })}
+              ></button>
+            </div>
           )}
         </div>
         <button type="button" className="mini-button" onClick={() => handleRemove(c)}>

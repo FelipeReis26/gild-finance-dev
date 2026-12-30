@@ -111,6 +111,42 @@ const parts = await db.saveSplit(null, { type: 'expense', date: '2027-03-16', no
 ])
 ok(parts.length === 2 && parts.every((p) => p.trip === 'sun' && p.tripPrivate === true), 'every part of a split keeps the trip')
 
+// --- home bills are never trip spending ----------------------------------------
+{
+  const home = [
+    { id: 'food', name: 'Eating out' },
+    { id: 'rent', name: 'Loyer' },
+    { id: 'u1', name: 'Utilities' },
+    { id: 's1', name: 'Streaming' },
+    { id: 'c1', name: 'Credit Card' },
+    { id: 'h1', name: 'Health' },
+    { id: 'r2', name: 'Rent' },
+    { id: 'x1', name: 'Credit Card', neverTrip: false },
+    { id: 'x2', name: 'Souvenirs', neverTrip: true }
+  ]
+  ok(['rent', 'r2', 'u1', 's1', 'c1', 'h1'].every((id) => ts.neverOnTrip(home.find((c) => c.id === id))), 'rent, utilities, streaming, credit card and health start on, by id or by name')
+  ok(!ts.neverOnTrip(home[0]), 'other categories start off')
+  ok(!ts.neverOnTrip(home.find((c) => c.id === 'x1')), 'switched off stays off, even with a home name')
+  ok(ts.neverOnTrip(home.find((c) => c.id === 'x2')), 'switched on works for any category')
+  ok(!ts.canBeOnTrip(tx({ id: 'hb', categoryId: 'u1' }), home), 'a home bill is never trip spending')
+  ok(ts.tripFor(tx({ id: 'hb2', categoryId: 'c1', trip: 'sun' }), trips, home) === null, 'not even when put on the trip by hand')
+
+  const spent = [tx({ id: 'meal', categoryId: 'food' }), tx({ id: 'flat', categoryId: 'rent', amount: 900 }), tx({ id: 'tv', categoryId: 's1', amount: 13 })]
+  const sum = ts.tripSpendSummary(trips[0], spent, trips, home, '2027-03-20')
+  ok(sum.count === 1 && sum.total === 10, 'the trip summary leaves home bills out')
+  ok(ts.spendItems('sun', spent, trips, home).map((i) => i.id).join() === 'meal', 'and so does the list that is sent')
+
+  // What went out before the switch: the meal, the rent and the TV plan.
+  const before = { sun: { sigs: Object.fromEntries(ts.spendItems('sun', spent, trips, [{ id: 'food', name: 'Eating out' }, { id: 'rent', name: 'Loyer', neverTrip: false }, { id: 's1', name: 'Streaming', neverTrip: false }]).map((i) => [i.id, JSON.stringify([i.date, i.amount, i.currency, i.eur, i.category])])), sentAt: 'x' } }
+  ok(Object.keys(before.sun.sigs).length === 3, 'the old send had the home bills')
+  const again = ts.pendingTrips(trips, spent, home, 'EUR', before)
+  ok(again.length === 1 && again[0].slug === 'sun' && again[0].waiting === 2 && again[0].items.length === 1, 'the trip is sent again without them')
+  const posts = []
+  const res = await ts.sendPending({ token: 'k', trips, transactions: spent, categories: home, homeCode: 'EUR', sent: before, fetchImpl: async (url, opts) => { posts.push(JSON.parse(opts.body)); return { ok: true, status: 200 } } })
+  ok(posts.length === 1 && posts[0].items.map((i) => i.id).join() === 'meal', 'the resend carries the whole list, home bills gone')
+  ok(ts.pendingTrips(trips, spent, home, 'EUR', res.sent).length === 0, 'and nothing waits after it')
+}
+
 // --- device only ---------------------------------------------------------------
 ts.setSpendToken('spend-key')
 ts.setSendingOn(true)

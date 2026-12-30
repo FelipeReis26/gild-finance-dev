@@ -1,6 +1,14 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.12.1',
+    summary: 'Home bills stay off your trips',
+    changes: [
+      'Each spending category has a Never trip spending switch in Settings under Categories. Rent, Utilities, Streaming, Credit Card and Health start with it on',
+      'Payments in those categories never count on a trip and never go to Itinerate. Trips that already had them are sent again without them'
+    ]
+  },
+  {
     version: '2.12.0',
     summary: 'A smoother app everywhere',
     changes: [

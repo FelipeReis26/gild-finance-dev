@@ -4381,3 +4381,22 @@ button.free-acct {
 .ask-layer.is-desk {
   left: 248px;
 }
+
+/* A category's Never trip spending switch, under a hairline below the
+   totals box (mock board never-trip, option B). */
+.cat-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+.cat-switch-row .row-title {
+  font-size: 14px;
+  margin: 0;
+}
+.cat-switch-row .row-sub {
+  margin: 3px 0 0;
+}

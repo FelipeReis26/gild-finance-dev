@@ -10,6 +10,7 @@ import CodeField from '../components/CodeField.jsx'
 import { isLegacyCode, isValidPin, pinLength, CODE_LENGTH, resetWaitLeft, afterWrongTry, afterWrongPin, lockWaitLeft, formatWait } from '../pin.js'
 import { readLockTries, saveLockTries } from '../lockPrefs.js'
 import { haptic } from '../haptics.js'
+import { useEdgeSwipeBack } from '../useSwipe.js'
 import { clearWidgets } from '../widgets.js'
 
 // Wrong tries at Forgot PIN, kept on this device only (not synced).
@@ -35,6 +36,11 @@ export default function Lock({ onUnlock: openApp }) {
   const [stored, setStored] = useState(null)
   // pin | check | new | noAccount | clearSure
   const [step, setStep] = useState('pin')
+  // Forgot PIN: a swipe from the left edge does what its Back or Cancel
+  // button does. ForgotPin sets this to null where there's no such button
+  // (the new PIN step) and while it's checking the password.
+  const forgotBack = useRef(null)
+  const edgeSwipe = useEdgeSwipeBack(() => step !== 'pin' && forgotBack.current?.())
   const faceId = isFaceIdOn()
   // the phone's own name for it: Touch ID phones shouldn't read Face ID
   const [bioKind, setBioKind] = useState('faceID')
@@ -142,7 +148,7 @@ export default function Lock({ onUnlock: openApp }) {
   }
 
   const shell = (children) => (
-    <div className="app-shell">
+    <div className="app-shell" {...(step !== 'pin' ? edgeSwipe : null)}>
       <main className="app-main" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: '100vh' }}>
         <div className="card">{children}</div>
       </main>
@@ -162,6 +168,7 @@ export default function Lock({ onUnlock: openApp }) {
           setCode('')
         }}
         onDone={onUnlock}
+        backRef={forgotBack}
       />
     )
 
@@ -220,7 +227,7 @@ export default function Lock({ onUnlock: openApp }) {
 // Forgot PIN: sign in to the Gild account this device uses (password, and the
 // authenticator code with two step sign in), then pick a new PIN. Without an
 // account there's nothing to check against, so the only way is a fresh start.
-function ForgotPin({ step, setStep, lang, t, onBack, onDone }) {
+function ForgotPin({ step, setStep, lang, t, onBack, onDone, backRef }) {
   const [info, setInfo] = useState(undefined) // undefined = looking, null = no account
   const [password, setPassword] = useState('')
   const [authCode, setAuthCode] = useState('')
@@ -286,6 +293,9 @@ function ForgotPin({ step, setStep, lang, t, onBack, onDone }) {
     await saveDeviceDataNow()
     window.location.reload()
   }
+
+  // what the edge swipe does on this step (see Lock)
+  if (backRef) backRef.current = step === 'new' || busy ? null : onBack
 
   const errorLine = error && (
     <p className="error-text" role="alert">

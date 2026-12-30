@@ -1,6 +1,13 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.13.1',
+    summary: 'Swipe back in setup and Forgot PIN',
+    changes: [
+      'A swipe from the left edge now goes back in setup and on the Forgot PIN steps, the same as their Back or Cancel button, like it already did everywhere else'
+    ]
+  },
+  {
     version: '2.13.0',
     summary: 'More from your own figures',
     changes: [

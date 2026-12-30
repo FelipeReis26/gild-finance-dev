@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import * as db from '../db.js'
 import { languageOptions, localeFor, parseAmount } from '../i18n.js'
 import { t as translate } from '../i18n.js'
+import { useEdgeSwipeBack } from '../useSwipe.js'
 
 const STEPS = ['welcome', 'money', 'categories', 'income', 'finish']
 
@@ -76,8 +77,12 @@ export default function Onboarding({ onDone }) {
 
   const progress = `${step + 1} / ${STEPS.length}`
 
+  // A swipe from the left edge goes back a step, the same as Back. Setup
+  // sits outside the app shell, so it needs its own.
+  const edgeSwipe = useEdgeSwipeBack(() => step > 0 && !finishing && back())
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" {...edgeSwipe}>
       <main className="app-main" style={{ paddingTop: 'calc(40px + env(safe-area-inset-top))' }}>
         <div className="screen">
           <p className="muted" style={{ textAlign: 'center', fontSize: 12 }}>{progress}</p>

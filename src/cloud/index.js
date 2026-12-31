@@ -8,7 +8,7 @@
 // 'gild:synced' so the app reloads what it shows.
 import { cloudConfigured, SUPABASE_URL, SUPABASE_KEY } from './config.js'
 import { createVault, openVault, rewrapVault, vaultWrap, makeRecoveryKey, openWithRecoveryKey, PBKDF2_ITERATIONS, WRAP_PASSWORD, WRAP_PASSPHRASE } from './crypto.js'
-import { createSync, SYNCED_KEYS } from './sync.js'
+import { createSync, SYNCED_KEYS, MONEY_FORMAT_KEY } from './sync.js'
 import { createRemote } from './remote.js'
 import { loadKey, saveKey, clearKey } from './keystore.js'
 import { listAuthenticators, nextFactorName } from '../pin.js'
@@ -612,7 +612,9 @@ async function forgetAccount(clearLocal) {
   setStatus({ passphraseSet: undefined, hasRecoveryKey: undefined })
   localStorage.removeItem(USER_KEY)
   if (clearLocal) {
-    for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)
+    // the money format flag stays: data that comes down later on this same
+    // page is cents, and a missing flag would read it as old decimals
+    for (const k of Object.keys(localStorage)) if (k.startsWith('ft_') && k !== MONEY_FORMAT_KEY) localStorage.removeItem(k)
     clearWidgets()
   }
 }

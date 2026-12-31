@@ -41,7 +41,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.13.1'
+const APP_VERSION = '2.13.2'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)
@@ -68,12 +68,49 @@ function fromCents(cents) {
   return Math.round(cents) / 100
 }
 
+// Every amount stored, wherever it lives, for telling decimals from cents.
+function storedMoney() {
+  const out = []
+  const add = (v) => {
+    if (typeof v === 'number') out.push(v)
+  }
+  const list = (key) => {
+    const v = load(key, null)
+    return Array.isArray(v) ? v : []
+  }
+  for (const t of list(KEYS.transactions)) add(t?.amount)
+  for (const c of list(KEYS.categories)) add(c?.monthlyBudget)
+  for (const b of list(KEYS.bills)) add(b?.amount)
+  for (const a of list(KEYS.balances)) for (const e of Array.isArray(a?.entries) ? a.entries : []) add(e?.value)
+  return out
+}
+
+// Which money format is stored. The flag says so when it's there. When it
+// isn't, the data has to say (2.13.2): cents are always whole numbers, so any
+// amount with a fraction is the old decimal format. Data that's all whole
+// numbers can't be told apart for certain, and it's read as cents, because
+// multiplying cents by 100 is the mistake that damages data. Data coming down
+// from the account arrives without the flag (it isn't synced), and before
+// 2.13.2 a first sign in on a phone browser multiplied all of it by 100.
+function storedSchemaVersion() {
+  const flag = localStorage.getItem(KEYS.schemaVersion)
+  if (flag != null) return parseInt(flag, 10) || 1
+  const money = storedMoney()
+  if (money.some((v) => !Number.isInteger(v))) return 1
+  if (money.length) {
+    // eslint-disable-next-line no-console
+    console.warn('Gild: no money format flag and every amount is whole, so it was read as cents')
+  }
+  localStorage.setItem(KEYS.schemaVersion, String(SCHEMA_VERSION))
+  return SCHEMA_VERSION
+}
+
 // One-time migration from decimal-float money storage (schema 1, every
 // deploy before this one) to integer cents (schema 2). Runs once, the
 // moment this module is first loaded, before any exported function can
 // touch storage. Idempotent — does nothing once the version flag is set.
 function migrateMoneyToCentsIfNeeded() {
-  const currentVersion = parseInt(localStorage.getItem(KEYS.schemaVersion) || '1', 10)
+  const currentVersion = storedSchemaVersion()
   if (currentVersion >= SCHEMA_VERSION) return
 
   const txs = load(KEYS.transactions, null)

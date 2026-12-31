@@ -1,6 +1,14 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.13.2',
+    summary: 'Two fixes for signing in on the website',
+    changes: [
+      'Signing in on the website from a phone could make every amount 100 times too big. Amounts now stay as they are',
+      'Not now on the upload step signs you out and keeps the data on this browser, as the step says. Before, it cleared it'
+    ]
+  },
+  {
     version: '2.13.1',
     summary: 'Swipe back in setup and Forgot PIN',
     changes: [

@@ -40,6 +40,9 @@ export const SYNCED_KEYS = new Set([
   'ft_applepay_settings'
 ])
 export const STATE_KEY = 'ft_sync_state'
+// db.js's money format flag: '2' is whole cents (see migrateMoneyToCentsIfNeeded).
+export const MONEY_FORMAT_KEY = 'ft_schema_version'
+const MONEY_FORMAT_CENTS = '2'
 const WHOLE = '_'
 const PUSH_CHUNK = 400
 
@@ -227,6 +230,10 @@ export function createSync({ storage, remote, getKey, now = () => Date.now(), on
     applying = true
     try {
       for (const k of changedKeys) if (lists[k]) storage.setItem(k, JSON.stringify(lists[k]))
+      // The account only ever holds cents, and the flag that says so isn't
+      // synced: without it the next start would read cents as old decimals
+      // and multiply every amount by 100 (2.13.2).
+      if (changedKeys.size && storage.getItem(MONEY_FORMAT_KEY) == null) storage.setItem(MONEY_FORMAT_KEY, MONEY_FORMAT_CENTS)
     } finally {
       applying = false
     }

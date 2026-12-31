@@ -41,7 +41,7 @@ const KEYS = {
 }
 
 const SCHEMA_VERSION = 2
-const APP_VERSION = '2.13.1'
+const APP_VERSION = '2.14.0'
 
 function load(key, fallback) {
   const raw = localStorage.getItem(key)

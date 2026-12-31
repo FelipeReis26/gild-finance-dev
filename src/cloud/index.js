@@ -7,7 +7,7 @@
 // writes other devices' changes back into localStorage, then fires
 // 'gild:synced' so the app reloads what it shows.
 import { cloudConfigured, SUPABASE_URL, SUPABASE_KEY } from './config.js'
-import { createVault, openVault, rewrapVault } from './crypto.js'
+import { createVault, openVault, rewrapVault, vaultWrap, makeRecoveryKey, openWithRecoveryKey, PBKDF2_ITERATIONS, WRAP_PASSWORD, WRAP_PASSPHRASE } from './crypto.js'
 import { createSync, SYNCED_KEYS } from './sync.js'
 import { createRemote } from './remote.js'
 import { loadKey, saveKey, clearKey } from './keystore.js'
@@ -23,6 +23,13 @@ let client = null
 let remote = null
 let sync = null
 let dataKey = null
+// The vault row as last read, while signing in or after launch: its wrap tells
+// whether the passphrase is set, and rec_data whether there's a recovery key.
+let vaultSeen = null
+// Between the password and the passphrase on a device that has no data key.
+let pendingVault = null
+// A fresh vault clears any recovery key, because that one wrapped the old key.
+const NO_RECOVERY = { rec_salt: null, rec_iv: null, rec_data: null }
 let started = false
 let timers = { note: null, push: null, poll: null }
 const pendingKeys = new Set()
@@ -131,29 +138,55 @@ function stop() {
   }
 }
 
+function noteVault(vault) {
+  vaultSeen = vault
+  setStatus({ passphraseSet: vaultWrap(vault) === WRAP_PASSPHRASE, hasRecoveryKey: Boolean(vault?.rec_data) })
+}
+
 // After the password (and the code, with two step sign in): unlock the data
 // key and say what the screen asks next.
 async function openAccount(password) {
   const { data } = await client.auth.getUser()
   const user = data.user
   setStatus({ email: user.email, recovery: false })
-  let vault = await remote.getVault()
+  pendingVault = null
+  const vault = await remote.getVault()
+  const kept = linkedUser() === user.id ? await loadKey() : null
   if (!vault) {
-    const made = await createVault(password)
-    await remote.saveVault(made.vault)
-    dataKey = made.dataKey
-  } else {
-    try {
-      dataKey = await openVault(vault, password)
-    } catch {
-      // The password was reset since the vault was locked. A device that was
-      // signed in still has the data key: lock it with the new password.
-      const kept = linkedUser() === user.id ? await loadKey() : null
-      if (!kept) return { next: 'relock', localCount: localTransactionCount() }
-      dataKey = kept
-      await remote.saveVault(await rewrapVault(dataKey, password))
-    }
+    // a new account: the passphrase comes next (2.10 board, item 2)
+    return { next: 'newPassphrase' }
   }
+  if (vaultWrap(vault) === WRAP_PASSPHRASE) {
+    noteVault(vault)
+    // a device that was signed in already holds the key, so nothing to type
+    if (!kept) {
+      pendingVault = vault
+      return { next: 'unlock' }
+    }
+    dataKey = kept
+    return afterUnlock()
+  }
+  // A vault from before 2.14.0, still wrapped with the password.
+  try {
+    dataKey = await openVault(vault, password)
+    noteVault(vault)
+  } catch {
+    // The password was reset since the vault was locked. A device that was
+    // signed in still has the data key: lock it with the new password.
+    if (!kept) return { next: 'relock', localCount: localTransactionCount() }
+    dataKey = kept
+    const again = await rewrapVault(dataKey, password, PBKDF2_ITERATIONS, WRAP_PASSWORD)
+    await remote.saveVault(again)
+    noteVault({ ...vault, ...again })
+  }
+  return afterUnlock()
+}
+
+// Once this device has the data key: keep it, and say what the screen asks next.
+async function afterUnlock() {
+  pendingVault = null
+  const { data } = await client.auth.getUser()
+  const user = data.user
   await saveKey(dataKey)
   makeSync()
   const remoteCount = await remote.countRecords()
@@ -166,6 +199,9 @@ async function openAccount(password) {
   start()
   return { next: 'done' }
 }
+
+// Raised for a wrong passphrase or recovery key, so the screen can say so.
+const wrongSecret = (code) => Object.assign(new Error(code), { code })
 
 // --- two step sign in (an authenticator app code, Supabase TOTP) --------------------
 async function verifiedFactors(c) {
@@ -233,6 +269,8 @@ export const cloud = {
       }
       makeSync()
       start()
+      // whether the passphrase is set yet, for the Dashboard card (offline: unknown)
+      remote.getVault().then((v) => v && noteVault(v), () => {})
     } catch (err) {
       setStatus({ state: 'error', error: String(err?.message || err) })
     }
@@ -248,7 +286,9 @@ export const cloud = {
 
   // Returns what the screen should ask next:
   // 'done' | 'upload' (account empty, device has data) |
-  // 'choose' (both have data, never linked) | 'relock' (password was reset elsewhere).
+  // 'choose' (both have data, never linked) | 'relock' (password was reset elsewhere,
+  // on a vault from before 2.14.0) | 'newPassphrase' (a new account) |
+  // 'unlock' (a device with no data key: the passphrase comes next).
   // 'code' too: two step sign in is on, so finishSignIn(password, code) comes next.
   async signIn(email, password) {
     const c = await getClient()
@@ -279,11 +319,83 @@ export const cloud = {
     start()
   },
 
-  // After a reset elsewhere, this device's copy becomes the account's again,
-  // locked with the new password.
+  // A new account (2.10 board, item 2): the vault, locked with the passphrase,
+  // and its recovery key. Returns the key to show once, and what comes next.
+  async createFirstVault(passphrase) {
+    const made = await createVault(passphrase)
+    const rec = await makeRecoveryKey(made.dataKey)
+    const row = { ...made.vault, ...rec.columns }
+    await remote.saveVault(row)
+    dataKey = made.dataKey
+    noteVault(row)
+    return { recoveryKey: rec.text, res: await afterUnlock() }
+  },
+
+  // A new device (2.10 board, item 3). Throws wrong_passphrase.
+  async unlock(passphrase) {
+    if (!pendingVault) throw new Error('nothing to unlock')
+    try {
+      dataKey = await openVault(pendingVault, passphrase)
+    } catch {
+      throw wrongSecret('wrong_passphrase')
+    }
+    return afterUnlock()
+  },
+
+  hasPendingRecoveryKey() {
+    return Boolean(pendingVault?.rec_data)
+  },
+
+  // Forgot the passphrase with nothing signed in: the recovery key opens the
+  // data, and a new passphrase comes next (finishRecovery). Throws wrong_recovery.
+  async unlockWithRecoveryKey(text) {
+    if (!pendingVault) throw new Error('nothing to unlock')
+    try {
+      dataKey = await openWithRecoveryKey(pendingVault, text)
+    } catch {
+      throw wrongSecret('wrong_recovery')
+    }
+    return { next: 'afterRecovery' }
+  },
+
+  async finishRecovery(passphrase) {
+    await cloud.setPassphrase(passphrase)
+    return afterUnlock()
+  },
+
+  // A signed-in device sets the passphrase: the one time move from the
+  // password (2.10 board, item 1) or a change (item 4). One small write. Makes
+  // the recovery key too when there isn't one yet, and returns it to show once.
+  async setPassphrase(passphrase) {
+    if (!dataKey) throw new Error('not unlocked')
+    const row = await rewrapVault(dataKey, passphrase)
+    let recoveryKey = null
+    if (!vaultSeen?.rec_data) {
+      const rec = await makeRecoveryKey(dataKey)
+      Object.assign(row, rec.columns)
+      recoveryKey = rec.text
+    }
+    await remote.updateVault(row)
+    noteVault({ ...vaultSeen, ...row })
+    return { recoveryKey }
+  },
+
+  // Settings: a new recovery key. The old one stops working.
+  async newRecoveryKey() {
+    if (!dataKey) throw new Error('not unlocked')
+    const rec = await makeRecoveryKey(dataKey)
+    await remote.updateVault(rec.columns)
+    noteVault({ ...vaultSeen, ...rec.columns })
+    return rec.text
+  },
+
+  // After a reset elsewhere, on a vault from before 2.14.0: this device's copy
+  // becomes the account's again, locked with the new password.
   async relockWithThisDevice(password) {
-    const made = await createVault(password)
-    await remote.saveVault(made.vault)
+    const made = await createVault(password, PBKDF2_ITERATIONS, WRAP_PASSWORD)
+    const row = { ...made.vault, ...NO_RECOVERY }
+    await remote.saveVault(row)
+    noteVault(row)
     dataKey = made.dataKey
     await saveKey(dataKey)
     makeSync()
@@ -300,7 +412,13 @@ export const cloud = {
     const c = await getClient()
     const { error } = await c.auth.updateUser({ password: newPassword })
     if (error) throw error
-    if (dataKey) await remote.saveVault(await rewrapVault(dataKey, newPassword))
+    // Once the passphrase is set, the password doesn't touch the vault.
+    if (!dataKey) return
+    const vault = vaultSeen || (await remote.getVault())
+    if (vaultWrap(vault) === WRAP_PASSPHRASE) return
+    const again = await rewrapVault(dataKey, newPassword, PBKDF2_ITERATIONS, WRAP_PASSWORD)
+    await remote.updateVault(again)
+    noteVault({ ...vault, ...again })
   },
 
   // Two step sign in, for Settings → Security.
@@ -489,6 +607,9 @@ async function forgetAccount(clearLocal) {
   await clearKey()
   sync?.reset()
   dataKey = null
+  vaultSeen = null
+  pendingVault = null
+  setStatus({ passphraseSet: undefined, hasRecoveryKey: undefined })
   localStorage.removeItem(USER_KEY)
   if (clearLocal) {
     for (const k of Object.keys(localStorage)) if (k.startsWith('ft_')) localStorage.removeItem(k)

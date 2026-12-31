@@ -3,11 +3,14 @@
 //
 // Envelope scheme: one random data key (AES-GCM 256) encrypts every record.
 // The data key itself is stored on the server wrapped (encrypted) with a key
-// made from the person's password (PBKDF2-SHA256). So:
-// - changing the password only re-wraps the data key, one small write;
-// - a device that is signed in keeps the data key, so it can re-wrap it after
-//   a password reset without re-uploading anything;
-// - without the password (or a signed-in device) the data can't be read.
+// made from the vault passphrase (PBKDF2-SHA256), and optionally wrapped a
+// second time with a recovery key. So:
+// - changing the passphrase only re-wraps the data key, one small write;
+// - the account password only signs in, so resetting it never locks the data;
+// - a device that is signed in keeps the data key, so it can set a new
+//   passphrase without re-uploading anything;
+// - without the passphrase, the recovery key or a signed-in device, the data
+//   can't be read.
 const subtle = globalThis.crypto.subtle
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -71,21 +74,108 @@ export async function decryptJson(key, { iv, data }) {
   return JSON.parse(dec.decode(plain))
 }
 
-// A new account's vault: salt plus the wrapped data key.
-export async function createVault(password, iterations = PBKDF2_ITERATIONS) {
+// The vault: a salt plus the data key, wrapped with a key made from a secret.
+// Since 2.14.0 the secret is the vault passphrase (wrap 'passphrase'), set on
+// the device and never sent anywhere, so the account password only signs in.
+// Vaults made before then are wrapped with the password (wrap 'password')
+// until a signed-in device moves them over with rewrapVault.
+export const WRAP_PASSWORD = 'password'
+export const WRAP_PASSPHRASE = 'passphrase'
+export const PASSPHRASE_MIN = 12
+
+export async function createVault(secret, iterations = PBKDF2_ITERATIONS, wrap = WRAP_PASSPHRASE) {
   const salt = toB64(randomBytes(16))
   const dataKey = await newDataKey()
-  const wrapped = await wrapDataKey(dataKey, await passwordKey(password, salt, iterations))
-  return { dataKey, vault: { salt, iterations, key_iv: wrapped.iv, key_data: wrapped.data } }
+  const wrapped = await wrapDataKey(dataKey, await passwordKey(secret, salt, iterations))
+  return { dataKey, vault: { salt, iterations, key_iv: wrapped.iv, key_data: wrapped.data, wrap } }
 }
 
-export async function openVault(vault, password) {
-  const pw = await passwordKey(password, vault.salt, vault.iterations || PBKDF2_ITERATIONS)
+export async function openVault(vault, secret) {
+  const pw = await passwordKey(secret, vault.salt, vault.iterations || PBKDF2_ITERATIONS)
   return unwrapDataKey({ iv: vault.key_iv, data: vault.key_data }, pw)
 }
 
-export async function rewrapVault(dataKey, password, iterations = PBKDF2_ITERATIONS) {
+export async function rewrapVault(dataKey, secret, iterations = PBKDF2_ITERATIONS, wrap = WRAP_PASSPHRASE) {
   const salt = toB64(randomBytes(16))
-  const wrapped = await wrapDataKey(dataKey, await passwordKey(password, salt, iterations))
-  return { salt, iterations, key_iv: wrapped.iv, key_data: wrapped.data }
+  const wrapped = await wrapDataKey(dataKey, await passwordKey(secret, salt, iterations))
+  return { salt, iterations, key_iv: wrapped.iv, key_data: wrapped.data, wrap }
+}
+
+// A vault from before 2.14.0 has no wrap, and that means the password.
+export const vaultWrap = (vault) => (vault?.wrap === WRAP_PASSPHRASE ? WRAP_PASSPHRASE : WRAP_PASSWORD)
+
+// --- the recovery key ------------------------------------------------------------
+// 20 random bytes written as 32 letters and numbers (Crockford's base 32, so
+// no I, L, O or U to mix up), shown in groups of four. It's a second wrap of
+// the same data key. It's random enough that it needs no slow rounds, so the
+// wrapping key comes from HKDF with a salt of its own.
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+export const RECOVERY_BYTES = 20
+
+export function recoveryToText(bytes) {
+  let bits = 0, value = 0, out = ''
+  for (const b of bytes) {
+    value = (value << 8) | b
+    bits += 8
+    while (bits >= 5) {
+      out += B32[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31]
+  return out.match(/.{1,4}/g).join(' ')
+}
+
+// Forgiving about how it's typed: spaces, dashes and case don't matter, and
+// O, I and L read as 0, 1 and 1. Null when it can't be a recovery key.
+export function recoveryFromText(text) {
+  const clean = String(text || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (clean.length !== Math.ceil((RECOVERY_BYTES * 8) / 5) || /[^0-9A-Z]/.test(clean) || /U/.test(clean)) return null
+  const out = []
+  let bits = 0, value = 0
+  for (const ch of clean) {
+    value = (value << 5) | B32.indexOf(ch)
+    bits += 5
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255)
+      bits -= 8
+    }
+  }
+  return new Uint8Array(out.slice(0, RECOVERY_BYTES))
+}
+
+async function recoveryWrapKey(bytes, saltB64) {
+  const base = await subtle.importKey('raw', bytes, 'HKDF', false, ['deriveKey'])
+  return subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: fromB64(saltB64), info: enc.encode('gild recovery key') },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+// A new recovery key for this data key: the text to show once, and the
+// columns that go on the vault row.
+export async function makeRecoveryKey(dataKey) {
+  const bytes = randomBytes(RECOVERY_BYTES)
+  const rec_salt = toB64(randomBytes(16))
+  const wrapped = await wrapDataKey(dataKey, await recoveryWrapKey(bytes, rec_salt))
+  return { text: recoveryToText(bytes), columns: { rec_salt, rec_iv: wrapped.iv, rec_data: wrapped.data } }
+}
+
+// Throws when the key is wrong or the vault has none.
+export async function openWithRecoveryKey(vault, text) {
+  const bytes = recoveryFromText(text)
+  if (!bytes || !vault?.rec_data) throw new Error('wrong recovery key')
+  return unwrapDataKey({ iv: vault.rec_iv, data: vault.rec_data }, await recoveryWrapKey(bytes, vault.rec_salt))
+}
+
+// The rules for a new passphrase. Returns a message key, or null when it's fine.
+export function passphraseProblem(passphrase, again, password) {
+  const p = String(passphrase || '')
+  if (p.length < PASSPHRASE_MIN) return 'passphraseTooShort'
+  if (p !== String(again || '')) return 'passphraseNoMatch'
+  if (password && p === password) return 'passphraseSameAsPassword'
+  return null
 }

@@ -4,6 +4,7 @@ import { isNativeApp } from '../deviceStore.js'
 import { t as translate, tf } from '../i18n.js'
 import CodeField from '../components/CodeField.jsx'
 import { CODE_LENGTH } from '../pin.js'
+import { PassphraseForm, RecoveryKeyCard } from '../components/Passphrase.jsx'
 
 // Sign in, create an account, reset a password, and the questions that come
 // right after signing in (upload this device's data, keep which copy, lock
@@ -40,6 +41,8 @@ const readDeleted = () => {
 }
 
 export function friendlyError(err, t) {
+  if (err?.code === 'wrong_passphrase') return t('wrongPassphrase')
+  if (err?.code === 'wrong_recovery') return t('wrongRecovery')
   const msg = String(err?.message || err || '')
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return t('errCantReach')
   if (/invalid login credentials/i.test(msg)) return t('errWrongLogin')
@@ -66,6 +69,10 @@ export default function CloudSignIn({ onDone, inline = false }) {
   const [error, setError] = useState('')
   const [counts, setCounts] = useState(null)
   const [authCode, setAuthCode] = useState('')
+  // the passphrase on a new device, the recovery key typed in, and the one just made
+  const [secret, setSecret] = useState('')
+  const [keyText, setKeyText] = useState('')
+  const [pendingRes, setPendingRes] = useState(null)
   // The emailed reset link signs in for one purpose: choosing a new password.
   useEffect(() => cloud.subscribe((s) => s.recovery && setMode('newPassword')), [])
   const [deleted] = useState(readDeleted)
@@ -96,6 +103,10 @@ export default function CloudSignIn({ onDone, inline = false }) {
     if (res.next === 'code') {
       setAuthCode('')
       return setMode('code')
+    }
+    if (res.next === 'newPassphrase' || res.next === 'unlock' || res.next === 'afterRecovery') {
+      setSecret('')
+      return setMode(res.next)
     }
     setCounts(res)
     setMode(res.next === 'relock' && !res.localCount ? 'relockNoData' : res.next)
@@ -138,6 +149,23 @@ export default function CloudSignIn({ onDone, inline = false }) {
     await cloud.relockWithThisDevice(password)
     onDone?.()
   })
+
+  const unlock = act(async () => afterSignIn(await cloud.unlock(secret)))
+  const useRecovery = act(async () => afterSignIn(await cloud.unlockWithRecoveryKey(secret)))
+  const signOutHere = act(async () => {
+    await cloud.signOut()
+    setPassword('')
+    setSecret('')
+    setMode('signin')
+  })
+  // The passphrase form shows its own errors, in Gild's words.
+  const friendly = (fn) => async (value) => {
+    try {
+      await fn(value)
+    } catch (err) {
+      throw new Error(friendlyError(err, t))
+    }
+  }
 
   const shell = (children) =>
     inline ? (
@@ -226,6 +254,88 @@ export default function CloudSignIn({ onDone, inline = false }) {
         )}
         <button type="button" className="secondary-button cloud-full" onClick={act(async () => { await cloud.signOut(); setMode('signin') })} disabled={busy}>{t('backToSignIn')}</button>
       </div>
+    )
+
+  // A new account sets its passphrase straight after the password (2.10 board, item 2).
+  if (mode === 'newPassphrase')
+    return shell(
+      <PassphraseForm
+        t={t}
+        step={t('passphraseStep')}
+        title={t('passphraseNewTitle')}
+        sub={t('passphraseNewSub')}
+        password={password}
+        onSet={friendly(async (p) => {
+          const made = await cloud.createFirstVault(p)
+          setKeyText(made.recoveryKey)
+          setPendingRes(made.res)
+          setMode('showKey')
+        })}
+      />
+    )
+
+  if (mode === 'showKey')
+    return shell(<RecoveryKeyCard t={t} text={keyText} onSaved={() => { setKeyText(''); afterSignIn(pendingRes) }} />)
+
+  // A device that has never opened this account's data (2.10 board, item 3).
+  if (mode === 'unlock')
+    return shell(
+      <>
+        {mark}
+        <form className="card unlock-card" onSubmit={unlock} noValidate>
+          <p className="unlock-title">{t('unlockTitle')}</p>
+          <p className="row-sub" style={{ margin: '0 0 18px' }}>{tf(language, 'unlockSub', { email: cloud.status.email || email })}</p>
+          <label className="field-label" htmlFor="vault-unlock">{t('passphrase')}</label>
+          <input id="vault-unlock" type="password" autoComplete="current-password" value={secret} onChange={(e) => { setSecret(e.target.value); setError('') }} autoFocus />
+          {errorLine}
+          <button type="submit" className="primary-button" disabled={busy || !secret}>{busy ? t('checking') : t('unlockButton')}</button>
+          <div className="cloud-links">
+            <button type="button" className="cloud-link is-quiet" onClick={() => { setError(''); setMode('forgotPassphrase') }}>{t('forgotPassphrase')}</button>
+          </div>
+          <p className="cloud-small unlock-foot">
+            {t('notYou')}{' '}
+            <button type="button" className="cloud-link" onClick={signOutHere} disabled={busy}>{t('signOut')}</button>
+          </p>
+        </form>
+      </>
+    )
+
+  if (mode === 'forgotPassphrase')
+    return shell(
+      <>
+        {mark}
+        <div className="card">
+          <p className="row-title" style={{ fontSize: 16 }}>{t('forgotPassphrase')}</p>
+          <p className="row-sub" style={{ margin: '4px 0 16px' }}>{t('forgotPassphraseSub')}</p>
+          {cloud.hasPendingRecoveryKey() && (
+            <button type="button" className="primary-button" onClick={() => { setSecret(''); setError(''); setMode('recovery') }}>{t('useRecoveryKey')}</button>
+          )}
+          <button type="button" className="secondary-button cloud-full" onClick={() => { setError(''); setMode('unlock') }}>{t('back')}</button>
+        </div>
+      </>
+    )
+
+  if (mode === 'recovery')
+    return shell(
+      <>
+        {mark}
+        <form className="card" onSubmit={useRecovery} noValidate>
+          <p className="row-title" style={{ fontSize: 16 }}>{t('recoveryKey')}</p>
+          <p className="row-sub" style={{ margin: '4px 0 16px' }}>{t('recoveryEnterSub')}</p>
+          <label className="field-label" htmlFor="vault-recovery">{t('recoveryKey')}</label>
+          <input id="vault-recovery" type="text" className="recovery-input" autoComplete="off" autoCapitalize="characters" spellCheck={false} value={secret} onChange={(e) => { setSecret(e.target.value); setError('') }} autoFocus />
+          {errorLine}
+          <button type="submit" className="primary-button" disabled={busy || !secret}>{busy ? t('checking') : t('unlockButton')}</button>
+          <div className="cloud-links">
+            <button type="button" className="cloud-link" onClick={() => { setSecret(''); setError(''); setMode('unlock') }}>{t('back')}</button>
+          </div>
+        </form>
+      </>
+    )
+
+  if (mode === 'afterRecovery')
+    return shell(
+      <PassphraseForm t={t} title={t('afterRecoveryTitle')} sub={t('afterRecoverySub')} onSet={friendly(async (p) => afterSignIn(await cloud.finishRecovery(p)))} />
     )
 
   if (mode === 'code')

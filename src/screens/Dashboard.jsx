@@ -11,6 +11,8 @@ import { formatMoney, formatMonthShort, localeFor, parseAmount, tf } from '../i1
 import { periodBounds, currentPeriodKey, todayLocalDate, accountBalance, safeToSpend, freeUntilPayday, anchorFromReal, goalProgress, getPlanState, setPlanState, findSubscriptions, subscriptionNews, getSubNewsSeen, markSubNewsSeen, getHiddenSubscriptions, upcomingBills, topShops, primaryAccountId } from '../db.js'
 import { openSubscriptionOnArrival } from './Subscriptions.jsx'
 import Payoff from '../components/Payoff.jsx'
+import { PassphraseSection } from '../components/Passphrase.jsx'
+import { useCloudStatus } from '../cloud/useCloud.js'
 
 const DAY_MS = 86400000
 
@@ -53,6 +55,8 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
   }, [nowKey])
   // Subscription news: a price that went up, a repeat charge that's new.
   const [subSeen, setSubSeen] = useState(null)
+  const cloudStatus = useCloudStatus()
+  const [passphraseOpen, setPassphraseOpen] = useState(false)
   const [subHidden, setSubHidden] = useState([])
   useEffect(() => {
     getSubNewsSeen().then(setSubSeen)
@@ -792,6 +796,28 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
     </div>
   )
 
+  // The one time move to the vault passphrase (2.10 board, item 1). It stays
+  // until the passphrase is set, then shows the recovery key once.
+  const passphraseCard =
+    cloudStatus.passphraseSet === false || passphraseOpen ? (
+      passphraseOpen ? (
+        <PassphraseSection t={t} status={cloudStatus} startOpen onFinished={() => setPassphraseOpen(false)} />
+      ) : (
+        <div className="card plan-prompt balance-prompt">
+          <div className="row gap" style={{ alignItems: 'flex-start' }}>
+            <div className="icon-badge"><i className="ti ti-lock" style={{ color: 'var(--gold)' }} aria-hidden="true"></i></div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p className="row-title" style={{ fontSize: 15 }}>{t('passphraseCardTitle')}</p>
+              <p className="row-sub" style={{ marginTop: 3 }}>{t('passphraseCardSub')}</p>
+            </div>
+          </div>
+          <div className="notice-btns">
+            <button type="button" className="mini-button is-gold" onClick={() => setPassphraseOpen(true)}>{t('setItNow')}</button>
+          </div>
+        </div>
+      )
+    ) : null
+
   // A Dashboard card for each subscription that went up or is new.
   const seeSub = async (n) => {
     setSubSeen(await markSubNewsSeen(n.seenKey))
@@ -834,6 +860,7 @@ export default function Dashboard({ onAddTransaction, onSelectCategory, onPlan, 
 
   const promptCards = (
     <>
+      {passphraseCard}
       <ApplePayCard />
 
       {isCurrent && dayIndex <= 3 && planState === null && onPlan && (

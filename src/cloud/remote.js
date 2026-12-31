@@ -5,12 +5,19 @@ const PAGE = 1000
 export function createRemote(client) {
   return {
     async getVault() {
-      const { data, error } = await client.from('gild_vaults').select('salt, iterations, key_iv, key_data').maybeSingle()
+      // every column, so the 2.10 ones (wrap and the recovery key) come too
+      const { data, error } = await client.from('gild_vaults').select('*').maybeSingle()
       if (error) throw error
       return data
     },
     async saveVault(vault) {
       const { error } = await client.from('gild_vaults').upsert(vault)
+      if (error) throw error
+    },
+    // Changes some columns of the person's own vault row, leaving the rest.
+    async updateVault(patch) {
+      const { data: auth } = await client.auth.getUser()
+      const { error } = await client.from('gild_vaults').update(patch).eq('user_id', auth.user.id)
       if (error) throw error
     },
     async countRecords() {

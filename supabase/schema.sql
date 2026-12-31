@@ -3,13 +3,20 @@
 -- sending, with a key made from the person's password. Row Level Security
 -- means every signed-in person can reach their own rows and nobody else's.
 
--- One row per person: the salt and their data key, wrapped with their password.
+-- One row per person: the salt and their data key, wrapped with their vault
+-- passphrase (wrap 'passphrase', since 2.14.0), plus a second wrap with their
+-- recovery key. Projects made before 2.14.0 add the last four columns with
+-- vault-passphrase.sql.
 create table if not exists public.gild_vaults (
   user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
   salt text not null,
   iterations integer not null,
   key_iv text not null,
   key_data text not null,
+  wrap text not null default 'password' check (wrap in ('password', 'passphrase')),
+  rec_salt text,
+  rec_iv text,
+  rec_data text,
   updated_at timestamptz not null default now()
 );
 

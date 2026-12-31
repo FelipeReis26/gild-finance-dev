@@ -1,6 +1,17 @@
 // Development history of this app, in the order features actually shipped.
 export const changelog = [
   {
+    version: '2.14.0',
+    summary: 'A passphrase for your data',
+    changes: [
+      'Your synced data now opens with a passphrase of its own, and your password only signs you in. Resetting your password can never lock you out of your data again',
+      'A new device asks for the passphrase once. After that the PIN and Face ID open Gild every day just like before',
+      'Setting the passphrase gives you a recovery key, shown once. If you ever forget the passphrase, the recovery key opens your data and you pick a new one',
+      'If you already sync, a card on the Dashboard asks you to set the passphrase. Your data and its key stay exactly as they are',
+      'Settings has Change passphrase and Make a new recovery key under Account and sync. Both ask for your PIN or Face ID first'
+    ]
+  },
+  {
     version: '2.13.1',
     summary: 'Swipe back in setup and Forgot PIN',
     changes: [

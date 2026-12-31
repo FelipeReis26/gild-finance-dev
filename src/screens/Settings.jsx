@@ -24,6 +24,7 @@ import { accountForCard } from '../applePay.js'
 import { cloud } from '../cloud/index.js'
 import { useCloudStatus } from '../cloud/useCloud.js'
 import CloudSignIn, { friendlyError, DELETED_KEY } from './CloudSignIn.jsx'
+import { PassphraseSection } from '../components/Passphrase.jsx'
 import { useSavedTick, LabelRow } from '../components/SavedTick.jsx'
 
 function BackButton({ onBack, label }) {
@@ -91,7 +92,7 @@ function MenuScreen({ onOpen, t }) {
 
 // Account and sync: sign in here on the phone; once signed in, the account,
 // when it last synced, and the buttons to sync, change the password or sign out.
-function CloudScreen({ onBack, t }) {
+function CloudScreen({ onBack, t, openPassphrase = false }) {
   const { transactions, language } = useApp()
   const status = useCloudStatus()
   const [changing, setChanging] = useState(false)
@@ -206,6 +207,7 @@ function CloudScreen({ onBack, t }) {
           ) : (
             <button type="button" className="secondary-button cloud-full" onClick={() => setChanging(true)}>{t('changePassword')}</button>
           )}
+          <PassphraseSection t={t} status={status} startOpen={openPassphrase} />
           <button
             type="button"
             className="secondary-button cloud-full"
@@ -229,7 +231,7 @@ function CloudScreen({ onBack, t }) {
             {t('signOut')}
           </button>
           <p className="cloud-small" style={{ padding: '0 6px' }}>{t('signOutNote')}</p>
-          <p className="cloud-small" style={{ padding: '0 6px' }}>{t('forgotNote')}</p>
+          <p className="cloud-small" style={{ padding: '0 6px' }}>{t(status.passphraseSet ? 'forgotNotePassphrase' : 'forgotNote')}</p>
           <DeleteAccountCard
             t={t}
             onDeleted={() => {

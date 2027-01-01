@@ -43,6 +43,11 @@ async function showApp() {
 loadDeviceData()
   .catch((err) => console.error('Gild: loading data on the device failed', err))
   .then(async () => {
+    // db.js settles which money format is stored the moment it loads, so it
+    // loads now, before sign in can bring data down. Until 2.13.2 it only
+    // loaded first on a computer, and a phone browser's first sign in
+    // multiplied every amount by 100.
+    await import('./db.js')
     const { cloud } = await import('./cloud/index.js')
     await cloud.init()
     if (isNativeApp || cloud.isLinked()) return showApp()
@@ -52,7 +57,9 @@ loadDeviceData()
       let round = 0
       const onDone = async (res) => {
         if (res?.skipped) {
-          await cloud.signOut({ clearLocal: true })
+          // Not now: signed out, and this browser keeps its data, as the
+          // upload card says. Until 2.13.2 this cleared it.
+          await cloud.signOut()
           // a new key, so it starts again at sign in rather than staying on
           // the Upload step with nobody signed in
           round += 1
